@@ -1,0 +1,9 @@
+#!/bin/sh
+# Stub of the cipher-census read-only collector, installed on every host that
+# offers a forced-command SSH grant, at the path the grant's forced command
+# names (/usr/local/bin/cipher-census-collector).
+#
+# The product is licensed separately and is not in this repository. This stub
+# only prints one identifying line, so a self-check can prove that the grant
+# runs this and nothing else, without the product.
+printf 'cipher-census-collector stub on %s\n' "$(uname -n)"

@@ -34,3 +34,30 @@ server_cert() {
       -cipher "$LEGACY_CIPHERS" </dev/null 2>/dev/null || true; } \
     | openssl x509 -outform PEM
 }
+
+# SSH access grants -------------------------------------------------------
+#
+# Each client's grant keys are mounted read-only at /workbench/grants/<client>/
+# (compose.yaml). Git checks them out with mode 0644, which ssh may refuse for a
+# private key, so grant_ssh hands ssh a private 0600 copy.
+
+GRANTS_DIR=/workbench/grants
+
+# grant_ssh CLIENT GRANT SSH-ARGS...
+# Runs `ssh SSH-ARGS...` authenticating with only GRANT, a key in CLIENT's
+# grants directory. Non-interactive: no agent, no other identities, no prompts.
+# Host keys are not verified: these checks are about the grant, not the host's
+# identity. Prints ssh's output and returns its exit status.
+grant_ssh() {
+  local client=$1 grant=$2 key rc=0
+  shift 2
+  key=$(mktemp)
+  install -m 600 "$GRANTS_DIR/$client/$grant" "$key"
+  ssh -F /dev/null -i "$key" \
+    -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o LogLevel=ERROR -o ConnectTimeout=5 \
+    "$@" || rc=$?
+  rm -f "$key"
+  return "$rc"
+}

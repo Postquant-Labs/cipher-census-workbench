@@ -15,7 +15,7 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 
 | ID | What is wrong | Where | Detected by product |
 |---|---|---|---|
-| Q01 | The offered SSH grant is over-privileged, so the product refuses it. This is a grant problem, not a crypto problem. | `grants/grant-overprivileged` | unknown |
+| Q01 | The offered SSH grant is over-privileged, so the product refuses it. This is a grant problem, not a crypto problem. | `throwaway-keys/grants/grant-overprivileged`; `qf-web01` `~larkspur/.ssh/authorized_keys` | unknown |
 | Q02 | nginx accepts TLS 1.0 and 1.1. | `qf-web01` `nginx.conf`; endpoint `shop.quillfeather.test` | unknown |
 | Q03 | The site certificate has an RSA-2048 key. | `qf-web01` | unknown |
 | Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job | unknown |

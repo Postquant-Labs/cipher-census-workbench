@@ -10,6 +10,10 @@
 #   sweeper.
 # - Each host has a healthcheck, so `make up` (compose --wait) returns only
 #   once it is serving.
+# - Each client's access grants (clients/<client>/throwaway-keys/grants/) are
+#   mounted read-only into the sweeper at /workbench/grants/<client>/. Only the
+#   grants: the sweeper gets what a client hands over, not the manifests or the
+#   hosts' own keys.
 
 networks:
   workbench:
@@ -22,6 +26,7 @@ services:
     networks: [workbench]
     volumes:
       - ./checks:/workbench/checks:ro
+      - ./clients/quillfeather/throwaway-keys/grants:/workbench/grants/quillfeather:ro
     depends_on:
       qf-web01:
         condition: service_healthy
@@ -37,7 +42,7 @@ services:
       workbench:
         aliases: [shop.quillfeather.test]
     healthcheck:
-      test: ["CMD", "curl", "-kfsS", "-o", "/dev/null", "https://localhost/"]
+      test: ["CMD", "/usr/local/bin/healthcheck"] # HTTPS and sshd
       interval: 2s
       timeout: 5s
       retries: 15

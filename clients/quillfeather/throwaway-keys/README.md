@@ -15,6 +15,9 @@ from the public key or certificate) stay stable across runs and stages
 |---|---|---|---|
 | `qf-web01/shop.quillfeather.test.key` | RSA-2048 private key | `qf-web01` nginx | Q03 |
 | `qf-web01/shop.quillfeather.test.crt` | Self-signed certificate for `shop.quillfeather.test`, valid to 2036 | `qf-web01` nginx | Q03 |
+| `qf-web01/ssh_host_ed25519_key` (+ `.pub`) | Ed25519 SSH host key | `qf-web01` sshd | none |
+| `grants/grant-overprivileged` (+ `.pub`) | Ed25519 SSH key, no restrictions on `qf-web01` | the sweeper, as `larkspur@qf-web01` | Q01 |
+| `grants/grant-minimal` (+ `.pub`) | Ed25519 SSH key, forced command, no forwarding or PTY on `qf-web01` | the sweeper, as `larkspur@qf-web01` | none (the fix for Q01) |
 
 Generated once, with OpenSSL 3.0, by:
 
@@ -24,5 +27,12 @@ openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 3650 \
   -subj "/O=Quillfeather Florist/CN=shop.quillfeather.test" \
   -addext "subjectAltName=DNS:shop.quillfeather.test"
 ```
+
+The SSH keys were generated once, with OpenSSH, by
+`ssh-keygen -t ed25519 -N '' -C '<name> (Quillfeather Florist, throwaway)'`.
+`grants/` is mounted read-only into the sweeper at
+`/workbench/grants/quillfeather/`; git checks the private keys out with mode
+0644, so the self-checks hand ssh a private 0600 copy (`grant_ssh` in
+`checks/lib.sh`).
 
 Do not regenerate them casually: a new key changes the product's finding IDs.

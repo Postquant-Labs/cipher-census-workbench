@@ -8,8 +8,8 @@ container on the workbench's network.
 
 The product itself is licensed separately and is **not** in this repository.
 Nothing here runs it: every planted problem is proved by a **self-check** that
-uses ordinary tools (`openssl` today; later `ssh-keyscan`, `keytool`,
-`kubectl`).
+uses ordinary tools (`openssl` and `ssh` today; later `ssh-keyscan`,
+`keytool`, `kubectl`).
 
 - Terms: [`GLOSSARY.md`](GLOSSARY.md)
 - Design: [`docs/design.md`](docs/design.md) and decisions in [`docs/adr/`](docs/adr/)
@@ -51,7 +51,7 @@ on every pull request and push to `main`, then `make down`.
 
 | Client | Host | Names on the network | Planted problems |
 |---|---|---|---|
-| Quillfeather Florist | `qf-web01` (nginx) | `shop.quillfeather.test` | Q02, Q03 |
+| Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
 
 The other fictional clients (Harrow & Vale Logistics, Tidewell Scheduling) and
 the forge are not built yet; their manifests describe what is planned.
@@ -62,12 +62,14 @@ the forge are not built yet; their manifests describe what is planned.
 compose.yaml                   every host and the sweeper, on the `workbench` network
 Makefile                       up / down / check / lint
 sweeper/                       the sweeper image (ordinary tools only)
+shared/ssh-grant/              the forced-command SSH grant pattern, shared by hosts
 checks/run.sh                  finds and runs the self-checks, inside the sweeper
 checks/lib.sh                  shared helpers for self-checks
 checks/<client>/<ID>-<slug>.sh one self-check per planted problem
 clients/<client>/MANIFEST.md   the planted-problem manifest
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
+clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 ```
 
@@ -84,6 +86,39 @@ scripts/secret-scan.sh         gitleaks, with an allowlist self-test
    run with `bash` inside the sweeper, sources `../lib.sh`, and exits 0 only
    when the planted problem is present. Write it first and watch it fail, then
    plant the problem.
+
+### Adding an SSH access grant to a host
+
+Every host grant follows the pattern `qf-web01` set up (Q01):
+
+1. Install `openssh-server` in the host image, delete the host keys the package
+   generates, and copy in committed ones from the client's `throwaway-keys/`
+   with mode 0600, plus a `HostKey` line for each in
+   `/etc/ssh/sshd_config.d/<host>.conf`.
+2. Copy `shared/ssh-grant/sshd-grant.conf` to
+   `/etc/ssh/sshd_config.d/grant.conf` (keys only, no root). It leaves
+   forwarding and PTYs allowed server-wide on purpose, so the restriction a
+   self-check proves is the grant's own.
+3. Copy `shared/ssh-grant/cipher-census-collector` to
+   `/usr/local/bin/cipher-census-collector`. It is a stub that prints one
+   identifying line, standing in for the product's read-only collector.
+4. Generate the grant key into `clients/<client>/throwaway-keys/grants/`
+   (`ssh-keygen -t ed25519 -N ''`) and add it to the `larkspur` account's
+   `authorized_keys` with the minimal options:
+
+   ```
+   command="/usr/local/bin/cipher-census-collector",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,no-user-rc ssh-ed25519 AAAA...
+   ```
+
+   Create the account with `usermod --password '*'` (not locked), so sshd
+   accepts its keys.
+5. Mount the client's `throwaway-keys/grants/` into the sweeper at
+   `/workbench/grants/<client>` (once per client), start sshd beside the
+   host's main process, and make the host's healthcheck cover sshd.
+6. Prove the grant with a self-check: `grant_ssh <client> <grant> ...` in
+   `checks/lib.sh` runs ssh with only that key. See
+   `checks/quillfeather/Q01-grant-minimal.sh` for the forced-command, port
+   forwarding and PTY refusals.
 
 ## Throwaway keys
 
