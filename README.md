@@ -26,6 +26,9 @@ make up      # build and start the hosts, the forge and the sweeper; waits
              # until healthy, then seeds the forge
 make check   # run every self-check from the sweeper
 make check ONLY="Q02 Q03"   # run only some, by manifest ID or prefix
+make stage CLIENT=harrow-vale STAGE=mid-migration   # move a client forward
+make stage   # print each client's stage
+make reset   # return every client to baseline
 make seed    # seed the forge again (idempotent; `make up` does it)
 make forge-state   # print the forge's users, orgs, repos, refs and tokens
 make down    # remove containers, networks and volumes; fails if any are left
@@ -48,13 +51,42 @@ Set `PROJECT=<name>` on any target to run a second copy side by side (for
 example in another git worktree).
 
 CI (`.github/workflows/ci.yml`) runs `make lint` and `make up && make check`
-on every pull request and push to `main`, then `make down`.
+on every pull request and push to `main`, walks Harrow & Vale through its
+stages with `make check` at each, checks that going back is refused and that
+`make reset` restores baseline, then runs `make down`.
+
+### Stages
+
+Harrow & Vale Logistics and Tidewell Scheduling move through stages,
+`baseline` → `mid-migration` → `migrated` (their manifests' **Stages:** line),
+so that a presenter can sweep between stages and the ledger has history to
+show. A freshly brought-up workbench has every client at `baseline`.
+
+- `make stage CLIENT=<client> STAGE=<stage>` moves a client forward, through
+  each stage in between. Stages only move forward: asking for an earlier one
+  is refused, naming `make reset`. Asking for the current stage re-applies it.
+- `make reset` returns every client to `baseline`.
+- Quillfeather Florist has a single stage: `STAGE=baseline` changes nothing,
+  and any other stage is refused. Tidewell is refused until it has something
+  that changes between stages.
+- `make reset` does not touch the forge yet, because no stage pushes commits
+  to it yet. Once one does, `make reset` must also empty the forge and seed it
+  again, so it holds only the baseline.
+
+Each client's current stage is recorded in the `stages` volume, one file per
+client (none means baseline). The sweeper and every staged host mount it
+read-only at `/workbench/stages/`; only `stage-store`, a service that
+`make up` never starts, writes it. So the stage survives `make up` and a
+host being recreated, and `make down` forgets it along with everything else.
+Self-checks read it with `client_stage <client>` (`checks/lib.sh`) and assert
+what the manifest says for that stage.
 
 ## What's running
 
 | Client | Host | Names on the network | Planted problems |
 |---|---|---|---|
 | Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
+| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04 |
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
@@ -63,14 +95,14 @@ on every pull request and push to `main`, then `make down`.
 The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
 provider's, and holds every client's codebases.
 
-The other fictional clients (Harrow & Vale Logistics, Tidewell Scheduling) are
-not built yet; their manifests describe what is planned.
+The rest of Harrow & Vale Logistics and all of Tidewell Scheduling are not
+built yet; their manifests describe what is planned.
 
 ## Layout
 
 ```
 compose.yaml                   every host and the sweeper, on the `workbench` network
-Makefile                       up / seed / forge-state / down / check / lint
+Makefile                       up / seed / forge-state / stage / reset / down / check / lint
 sweeper/                       the sweeper image (ordinary tools only)
 shared/ssh-grant/              the forced-command SSH grant pattern, shared by hosts
 forge/                         the forge image and forge-seed, which seeds it
@@ -83,6 +115,8 @@ clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
+clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
+scripts/stage                  moves clients between stages (make stage, make reset)
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 ```
 
@@ -97,7 +131,9 @@ scripts/secret-scan.sh         gitleaks, with an allowlist self-test
    `make lint`.
 3. Add `checks/<client>/<ID>-<slug>.sh`, named after the manifest ID. It is
    run with `bash` inside the sweeper, sources `../lib.sh`, and exits 0 only
-   when the planted problem is present. A problem with an access grant also
+   when the planted problem is present (or, for a problem that changes
+   between stages, when the client's systems are as the manifest says for
+   its current stage). A problem with an access grant also
    gets a check that the corrected grant the product asks for is in place
    (`Q01-grant-minimal.sh`), so the demo's second sweep is proved too. Write it first and watch it fail, then
    plant the problem.
@@ -181,8 +217,46 @@ stub collector there so the restriction is testable without the product.
    `/workbench/grants/<client>` (once per client).
 5. Prove the grants with self-checks. `grant_ssh <client> <grant> ...` in
    `checks/lib.sh` runs ssh with only that key;
-   `checks/quillfeather/Q01-grant-minimal.sh` proves the forced command and
-   the port-forwarding and PTY refusals.
+   `prove_minimal_grant <client> <grant> larkspur@<host> <http-port>` proves
+   the forced command and the port-forwarding and PTY refusals
+   (`checks/quillfeather/Q01-grant-minimal.sh`,
+   `checks/harrow-vale/grant-ssh.sh`).
+
+### Adding something that changes between stages
+
+`scripts/stage` (`make stage`, `make reset`) records the client's stage and
+then runs the client's stage hooks. There are two kinds; a client may have
+both.
+
+- **A host whose configuration changes** (`hv-app01`, H01 and H03): put a
+  `stage-apply` script in `clients/<client>/hosts/<host>/`. Its presence is
+  what marks the host as staged. Copy it into the image and run it on every
+  start, before the host's services: it reads
+  `/workbench/stages/<client>` (missing means `baseline`) and writes that
+  stage's configuration. Mount the `stages` volume read-only at
+  `/workbench/stages` on the host. `make stage` and `make reset` restart the
+  host once the stage is recorded, and wait until it is healthy again, so a
+  stage is re-applied config, and survives the container being recreated.
+- **Anything else, such as commits pushed to the forge or config applied to
+  a cluster**: put an executable `clients/<client>/stage-apply` in the
+  client's directory. It runs on the presenter's machine, with `COMPOSE` set
+  to the workbench's `docker compose` command, as `stage-apply <stage>` once
+  for each stage moved through, in order, after that stage is recorded. On
+  `make reset` it runs once as `stage-apply baseline` and must return what it
+  changed to baseline.
+
+A client with neither is refused by `make stage`. Self-checks of a problem
+that changes between stages branch on `client_stage <client>` and assert what
+the manifest says for that stage, problem or fix
+(`checks/harrow-vale/H01-classical-ssh-kex.sh`). Prove each branch fails at
+the wrong stage: record a stage without re-applying it, as `stage-store` can,
+
+```sh
+docker compose --project-name cipher-census-workbench --progress quiet \
+  run --rm --no-deps -T stage-store sh -c 'echo mid-migration > harrow-vale'
+```
+
+and run the check.
 
 ## Throwaway keys
 

@@ -19,6 +19,11 @@
 #   organization per client, and is seeded by `make up` (forge/forge-seed).
 #   Each client's read-only repository token reaches the sweeper through the
 #   repo-tokens volume, mounted read-only at /workbench/repo-tokens/<client>.
+# - Each client's current stage is recorded in the stages volume, one file per
+#   client (/workbench/stages/<client>; none means baseline). Only stage-store
+#   writes it (`make stage`, `make reset`: scripts/stage). The sweeper and
+#   every host whose configuration changes between stages mount it read-only;
+#   such a host applies its client's stage on every start.
 
 networks:
   workbench:
@@ -26,6 +31,8 @@ networks:
 volumes:
   # Written by forge-seed: one repository token per client.
   repo-tokens:
+  # Written by stage-store: each client's current stage.
+  stages:
 
 services:
   sweeper:
@@ -36,12 +43,26 @@ services:
     volumes:
       - ./checks:/workbench/checks:ro
       - ./clients/quillfeather/throwaway-keys/grants:/workbench/grants/quillfeather:ro
+      - ./clients/harrow-vale/throwaway-keys/grants:/workbench/grants/harrow-vale:ro
       - repo-tokens:/workbench/repo-tokens:ro
+      - stages:/workbench/stages:ro
     depends_on:
       qf-web01:
         condition: service_healthy
+      hv-app01:
+        condition: service_healthy
       forge:
         condition: service_healthy
+
+  # Records the clients' stages, for scripts/stage. Never started by `make up`
+  # (it has a profile of its own); run once per read or write, off the network.
+  stage-store:
+    image: debian:13.7-slim
+    profiles: [stage]
+    network_mode: none
+    volumes:
+      - stages:/workbench/stages
+    working_dir: /workbench/stages
 
   # The forge (Larkspur Managed IT's) --------------------------------------
 
@@ -92,3 +113,21 @@ services:
       interval: 2s
       timeout: 5s
       retries: 15
+
+  # Harrow & Vale Logistics ------------------------------------------------
+
+  hv-app01:
+    build:
+      context: .
+      dockerfile: clients/harrow-vale/hosts/hv-app01/Dockerfile
+    hostname: hv-app01
+    networks:
+      workbench:
+        aliases: [dispatch.harrowvale.test]
+    volumes:
+      - stages:/workbench/stages:ro # applied on every start
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"] # Tomcat's HTTPS and sshd
+      interval: 2s
+      timeout: 5s
+      retries: 30

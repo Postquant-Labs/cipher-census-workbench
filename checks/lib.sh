@@ -2,7 +2,10 @@
 #
 # A self-check proves that one planted problem is present, using ordinary tools
 # and never the product. It exits 0 when the problem is present and non-zero
-# when it is not. For a problem with an access grant, a second self-check
+# when it is not. A problem that changes between stages is checked against
+# the client's current stage (client_stage): the check exits 0 only when the
+# client's systems look the way the manifest says they do at that stage, with
+# the problem or with its fix. For a problem with an access grant, a second self-check
 # proves the corrected grant the product asks for is in place and restricted;
 # a grant that serves several problems (a repository token) has a grant-<slug>
 # check proving it is in place and restricted.
@@ -18,6 +21,22 @@ LEGACY_CIPHERS='DEFAULT:@SECLEVEL=0'
 
 say()  { printf '    %s\n' "$*"; }
 fail() { printf '    FAIL: %s\n' "$*"; exit 1; }
+
+# Stages ------------------------------------------------------------------
+#
+# `make stage` and `make reset` (scripts/stage) record each fictional client's
+# current stage in the stages volume, mounted read-only at
+# /workbench/stages/<client> (compose.yaml). A client with no record is at
+# baseline.
+
+STAGES_DIR=/workbench/stages
+
+# client_stage CLIENT
+# Prints CLIENT's current stage.
+client_stage() {
+  local file=$STAGES_DIR/$1
+  if [ -s "$file" ]; then cat "$file"; else echo baseline; fi
+}
 
 # tls_protocol HOST PORT FLAG
 # Prints the protocol negotiated when the client offers only FLAG (an
@@ -63,6 +82,86 @@ grant_ssh() {
     "$@" || rc=$?
   rm -f "$key"
   return "$rc"
+}
+
+# prove_minimal_grant CLIENT GRANT DEST PORT
+# Proves that GRANT, a forced-command grant, is in place for DEST (user@host)
+# and really restricted: it runs only its forced command (the collector stub);
+# an arbitrary command, port forwarding and a PTY are all refused. PORT is an
+# HTTP or HTTPS port on the host, which local forwarding (-W) would reach (and
+# get an HTTP response from) were it allowed.
+prove_minimal_grant() {
+  local client=$1 grant=$2 dest=$3 port=$4 out rc nonce stub_output
+  stub_output="cipher-census-collector stub on ${dest#*@}"
+
+  # 1. The key is accepted and runs the forced command.
+  rc=0
+  out=$(grant_ssh "$client" "$grant" -T "$dest" 2>&1 </dev/null) || rc=$?
+  [ "$rc" -eq 0 ] && [ "$out" = "$stub_output" ] \
+    || fail "$grant did not run the collector on $dest (exit $rc): $out"
+  say "$grant runs the forced command: $out"
+
+  # 2. An arbitrary command is not run: the forced command runs instead.
+  nonce="arbitrary-command-$RANDOM$RANDOM"
+  rc=0
+  out=$(grant_ssh "$client" "$grant" -T "$dest" "echo $nonce; id -un" 2>&1 </dev/null) || rc=$?
+  [ "$out" = "$stub_output" ] \
+    || fail "$grant ran something other than the forced command (exit $rc): $out"
+  say "an arbitrary command is refused: 'echo $nonce; id -un' ran the collector"
+
+  # 3. Port forwarding is refused, local (here stdio, -W) and remote (-R).
+  rc=0
+  out=$(grant_ssh "$client" "$grant" -W "127.0.0.1:$port" "$dest" 2>&1 \
+          < <(printf 'HEAD / HTTP/1.0\r\n\r\n')) || rc=$?
+  [ "$rc" -ne 0 ] && grep -q 'stdio forwarding failed' <<<"$out" && ! grep -q '^HTTP/' <<<"$out" \
+    || fail "$grant was allowed local port forwarding (exit $rc): $out"
+  say "local port forwarding is refused: $out"
+
+  rc=0
+  out=$(grant_ssh "$client" "$grant" -o ExitOnForwardFailure=yes \
+          -R 2222:127.0.0.1:22 "$dest" 2>&1 </dev/null) || rc=$?
+  [ "$rc" -ne 0 ] && grep -q 'remote port forwarding failed' <<<"$out" \
+    || fail "$grant was allowed remote port forwarding (exit $rc): $out"
+  say "remote port forwarding is refused: $out"
+
+  # 4. A PTY is refused (-tt forces the request even without a terminal).
+  rc=0
+  out=$(grant_ssh "$client" "$grant" -tt "$dest" 2>&1 </dev/null) || rc=$?
+  grep -q 'PTY allocation request failed' <<<"$out" \
+    || fail "$grant was given a PTY (exit $rc): $out"
+  say "a PTY is refused: $out"
+}
+
+# SSH servers -------------------------------------------------------------
+
+# ssh_handshake HOST [SSH-ARGS...]
+# Connects to HOST's sshd far enough to see the key exchange, and prints ssh's
+# debug output, without the carriage returns ssh ends its log lines with. No
+# key is offered, so the connection ends after the key exchange, refused at
+# authentication.
+ssh_handshake() {
+  local host=$1
+  shift
+  { ssh -vv -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none \
+      -o IdentityFile=/dev/null -o PreferredAuthentications=publickey \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 \
+      "$@" "probe@$host" true </dev/null 2>&1 || true; } | tr -d '\r'
+}
+
+# ssh_server_kex HOST
+# Prints the key-exchange algorithms HOST's sshd offers in its KEXINIT, one per
+# line, leaving out the extension markers (ext-info-*, kex-strict-*).
+ssh_server_kex() {
+  ssh_handshake "$1" \
+    | sed -n '/peer server KEXINIT proposal/,/KEX algorithms:/s/^debug2: KEX algorithms: //p' \
+    | head -n1 | tr ',' '\n' | grep -v -e '^ext-info-' -e '^kex-strict-' || true
+}
+
+# ssh_negotiated_kex HOST [SSH-ARGS...]
+# Prints the key-exchange algorithm a connection to HOST agrees on, or nothing
+# if none could be agreed. SSH-ARGS can narrow what the client offers.
+ssh_negotiated_kex() {
+  ssh_handshake "$@" | sed -n 's/^debug1: kex: algorithm: //p' | head -n1
 }
 
 # Repository-token grants -------------------------------------------------

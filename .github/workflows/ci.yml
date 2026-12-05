@@ -30,6 +30,20 @@ jobs:
           make --no-print-directory forge-state > "$RUNNER_TEMP/forge-after"
           diff -u "$RUNNER_TEMP/forge-before" "$RUNNER_TEMP/forge-after"
       - run: make check
+      # Walk Harrow & Vale through its stages, checking each.
+      - name: Stage harrow-vale to mid-migration and check
+        run: make stage CLIENT=harrow-vale STAGE=mid-migration && make check
+      - name: Stage harrow-vale to migrated and check
+        run: make stage CLIENT=harrow-vale STAGE=migrated && make check
+      - name: Going back is refused, naming make reset
+        run: |
+          if make stage CLIENT=harrow-vale STAGE=baseline 2> "$RUNNER_TEMP/back.err"; then
+            echo "going back to baseline was not refused"; exit 1
+          fi
+          cat "$RUNNER_TEMP/back.err"
+          grep -q 'make reset' "$RUNNER_TEMP/back.err"
+      - name: Reset to baseline and check
+        run: make reset && make stage && make check
       - name: Show logs on failure
         if: failure()
         run: make logs

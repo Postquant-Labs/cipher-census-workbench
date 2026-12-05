@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# stage: moves fictional clients through their stages (`make stage`,
+# `make reset`). Runs on the presenter's machine against a workbench that
+# `make up` brought up.
+#
+#   scripts/stage                  print each client's stage
+#   scripts/stage CLIENT STAGE     move CLIENT forward to STAGE
+#   scripts/stage --reset          return every client to baseline
+#
+# COMPOSE is the workbench's `docker compose` command (the Makefile sets it).
+#
+# A client's stages, in order, are the ones on its manifest's `**Stages:**`
+# line. Stages only move forward; the only way back is --reset. Its current
+# stage is recorded in the stages volume (compose.yaml), which the sweeper and
+# the client's hosts read; no record means baseline. Moving a client forward
+# records each stage in turn and, for each, runs the client's stage hooks:
+#
+# - clients/<client>/stage-apply STAGE, if present: run here, once per stage
+#   in order (so commits a stage pushes go in order), with COMPOSE set. On
+#   --reset it runs once, with `baseline`, and must return the client's
+#   systems to baseline.
+# - clients/<client>/hosts/<host>/stage-apply, if present, marks a host whose
+#   configuration changes between stages. The host's image runs that script
+#   on every start, writing its configuration for the recorded stage. After
+#   the stages are recorded, such hosts are restarted, and waited for until
+#   healthy, so they re-apply it.
+#
+# A client with a single stage accepts only `baseline`, which changes nothing.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+die() { printf 'scripts/stage: %s\n' "$*" >&2; exit 1; }
+[ -n "${COMPOSE-}" ] || die "COMPOSE is not set (run it with make stage or make reset)"
+read -ra compose <<<"$COMPOSE"
+usage="usage: make stage CLIENT=<client> STAGE=<stage>"
+
+clients() {
+  local dir
+  for dir in clients/*/; do
+    [ -f "$dir/MANIFEST.md" ] && basename "$dir"
+  done
+  return 0
+}
+
+# client_stages CLIENT: prints CLIENT's stages in order, one per line: the
+# arrow-separated run of backticked names that opens its manifest's
+# `**Stages:**` line (`baseline` → `mid-migration` → `migrated`).
+client_stages() {
+  local run
+  run=$(sed -n 's/^\*\*Stages:\*\* *\(`[a-z-]*`\( → `[a-z-]*`\)*\).*/\1/p' \
+          "clients/$1/MANIFEST.md" | head -n1)
+  [ -n "$run" ] || die "clients/$1/MANIFEST.md has no **Stages:** line naming its stages"
+  sed 's/ → /,/g' <<<"$run" | tr -d '`' | tr ',' '\n'
+}
+
+# stage_index STAGE STAGES: prints STAGE's position (from 0) in STAGES, a
+# whitespace-separated list, or -1 if it is not there.
+stage_index() {
+  local s i=0
+  for s in $2; do
+    [ "$s" = "$1" ] && { echo "$i"; return; }
+    i=$((i + 1))
+  done
+  echo -1
+}
+
+# staged_hosts CLIENT: prints CLIENT's hosts whose configuration changes
+# between stages, one per line.
+staged_hosts() {
+  local dir
+  for dir in clients/"$1"/hosts/*/; do
+    [ -f "$dir/stage-apply" ] && basename "$dir"
+  done
+  return 0
+}
+
+# store COMMAND...: runs COMMAND in stage-store, the only writer of the
+# stages volume, with the volume as its working directory.
+store() {
+  "${compose[@]}" --progress quiet run --rm --no-deps -T stage-store "$@"
+}
+
+# recorded_stages CLIENT...: prints each CLIENT's recorded stage, one per line.
+recorded_stages() {
+  store sh -c 'for c; do if [ -s "$c" ]; then cat "$c"; else echo baseline; fi; done' sh "$@"
+}
+
+record_stage() {
+  store sh -c 'printf "%s\n" "$2" >"$1.new" && mv "$1.new" "$1"' sh "$1" "$2"
+}
+
+require_up() {
+  "${compose[@]}" ps --status running --services | grep -qx sweeper \
+    || die "the workbench is not up; run make up first"
+}
+
+# restart_hosts HOST...: restarts each HOST, so it re-applies its client's
+# recorded stage, and waits until it is healthy again.
+restart_hosts() {
+  [ $# -gt 0 ] || return 0
+  "${compose[@]}" restart "$@"
+  "${compose[@]}" up --detach --wait --no-deps --no-build --no-recreate "$@"
+}
+
+show() {
+  local client current
+  require_up
+  # shellcheck disable=SC2046 # one client name per word
+  paste <(clients) <(recorded_stages $(clients)) | while read -r client current; do
+    printf '%-14s %-15s (stages: %s)\n' "$client" "$current" "$(client_stages "$client" | xargs)"
+  done
+}
+
+stage() {
+  local client=$1 want=$2 stages current want_i current_i i s hosts steps=""
+  [ -f "clients/$client/MANIFEST.md" ] \
+    || die "no client '$client'; the clients are: $(clients | xargs)"
+  stages=$(client_stages "$client")
+  want_i=$(stage_index "$want" "$stages")
+  [ "$want_i" -ge 0 ] \
+    || die "'$want' is not one of $client's stages: $(xargs <<<"$stages")"
+  if [ "$stages" = baseline ]; then
+    echo "$client has a single stage, baseline; nothing to do."
+    return
+  fi
+  hosts=$(staged_hosts "$client")
+  [ -n "$hosts" ] || [ -x "clients/$client/stage-apply" ] \
+    || die "$client has nothing that changes between stages yet"
+  require_up
+
+  current=$(recorded_stages "$client")
+  current_i=$(stage_index "$current" "$stages")
+  [ "$current_i" -ge 0 ] \
+    || die "$client's recorded stage '$current' is not one of its stages; run make reset"
+  [ "$want_i" -ge "$current_i" ] \
+    || die "$client is at $current, and stages only move forward. To go back, run make reset, which returns every client to baseline."
+
+  # The stages after the current one, up to the one wanted; or, asked for the
+  # stage it is at, that stage again (re-applied).
+  i=0
+  for s in $stages; do
+    if [ "$i" -le "$want_i" ] && { [ "$i" -gt "$current_i" ] || [ "$i" -eq "$want_i" ]; }; then
+      steps="$steps $s"
+    fi
+    i=$((i + 1))
+  done
+
+  # Each stage is recorded before it is applied, so if applying fails, asking
+  # for the same stage again applies it again.
+  trap 'echo "scripts/stage: $client did not fully reach $want; run make stage CLIENT=$client STAGE=$want again, or make reset" >&2' ERR
+  for s in $steps; do
+    echo "== $client: $s"
+    record_stage "$client" "$s"
+    if [ -x "clients/$client/stage-apply" ]; then
+      COMPOSE=$COMPOSE "clients/$client/stage-apply" "$s"
+    fi
+  done
+  # shellcheck disable=SC2086 # one host name per word
+  restart_hosts $hosts
+  trap - ERR
+  echo "$client is at $want."
+}
+
+reset() {
+  local client hosts=""
+  require_up
+  store sh -c 'rm -f ./*'
+  for client in $(clients); do
+    if [ -x "clients/$client/stage-apply" ]; then
+      echo "== $client: baseline"
+      COMPOSE=$COMPOSE "clients/$client/stage-apply" baseline
+    fi
+    hosts="$hosts $(staged_hosts "$client" | xargs)"
+  done
+  # shellcheck disable=SC2086 # one host name per word
+  restart_hosts $hosts
+  echo "Every client is at baseline."
+}
+
+case $# in
+  0) show ;;
+  1) [ "$1" = --reset ] || die "$usage"
+     reset ;;
+  2) stage "$1" "$2" ;;
+  *) die "$usage" ;;
+esac

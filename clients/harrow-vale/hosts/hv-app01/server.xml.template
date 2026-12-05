@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  hv-app01: Harrow & Vale Logistics' Tomcat, serving the dispatch endpoint at
+  dispatch.harrowvale.test:8443. stage-apply writes conf/server.xml from this
+  template for the current stage, replacing @PROTOCOLS@.
+
+  Planted problems (clients/harrow-vale/MANIFEST.md):
+    H03 - the connector's protocols: TLS 1.0 and 1.1 are accepted at baseline.
+    H04 - the JKS keystore holds an RSA-2048 certificate (throwaway-keys/hv-app01).
+-->
+<Server port="-1" shutdown="SHUTDOWN">
+  <Service name="Catalina">
+    <Connector port="8443" protocol="org.apache.coyote.http11.Http11NioProtocol"
+               SSLEnabled="true" scheme="https" secure="true">
+      <SSLHostConfig protocols="@PROTOCOLS@">
+        <Certificate certificateKeystoreFile="conf/dispatch.jks"
+                     certificateKeystoreType="JKS"
+                     certificateKeystorePassword="harrowvale"
+                     certificateKeyAlias="dispatch"
+                     type="RSA" />
+      </SSLHostConfig>
+    </Connector>
+    <Engine name="Catalina" defaultHost="localhost">
+      <Host name="localhost" appBase="webapps" unpackWARs="false" autoDeploy="false" />
+    </Engine>
+  </Service>
+</Server>

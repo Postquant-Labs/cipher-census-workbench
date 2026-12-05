@@ -1,0 +1,7 @@
+#!/bin/sh
+# hv-app01's startup: apply Harrow & Vale's current stage, start sshd beside
+# Tomcat, then run Tomcat in the foreground as the container's main process.
+set -eu
+stage-apply
+start-sshd
+exec catalina.sh run

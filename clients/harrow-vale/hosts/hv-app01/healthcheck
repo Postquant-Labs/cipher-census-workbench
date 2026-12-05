@@ -1,0 +1,5 @@
+#!/bin/sh
+# hv-app01 is healthy when Tomcat serves HTTPS on 8443 and sshd answers.
+set -eu
+curl -kfsS -o /dev/null https://localhost:8443/
+sshd-healthy

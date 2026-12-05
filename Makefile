@@ -9,7 +9,11 @@ PROJECT_FILTER := --filter label=com.docker.compose.project=$(PROJECT)
 # Self-checks to run: manifest IDs or prefixes, e.g. `make check ONLY="Q02 Q03"`.
 ONLY ?=
 
-.PHONY: help up seed forge-state down check lint ps logs
+# A fictional client and a stage, for `make stage CLIENT=harrow-vale STAGE=mid-migration`.
+CLIENT ?=
+STAGE ?=
+
+.PHONY: help up seed forge-state stage reset down check lint ps logs
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -23,6 +27,12 @@ seed: ## Seed the forge with the clients' codebases and tokens (idempotent; `mak
 
 forge-state: ## Print the forge's users, organizations, repositories, refs and tokens
 	@$(COMPOSE) exec -T forge forge-seed --state
+
+stage: ## Move a client forward: make stage CLIENT=<name> STAGE=<stage>; alone, print each client's stage
+	@COMPOSE="$(COMPOSE)" scripts/stage $(CLIENT) $(STAGE)
+
+reset: ## Return every client to baseline
+	@COMPOSE="$(COMPOSE)" scripts/stage --reset
 
 down: ## Stop the workbench and remove its containers, networks and volumes
 	$(COMPOSE) down --volumes --remove-orphans

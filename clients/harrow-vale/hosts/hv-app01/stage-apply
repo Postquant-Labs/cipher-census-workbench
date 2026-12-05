@@ -1,0 +1,43 @@
+#!/bin/sh
+# stage-apply: writes hv-app01's configuration for Harrow & Vale's current
+# stage, read from /workbench/stages/harrow-vale (the stages volume; no record
+# means baseline). Run by `start` on every start, before sshd and Tomcat;
+# `make stage` and `make reset` restart the host to re-apply it.
+#
+# Planted problems that change between stages (clients/harrow-vale/MANIFEST.md):
+#   H01 - sshd's key exchange is classical only at baseline;
+#         mlkem768x25519-sha256 is offered first from mid-migration on.
+#   H03 - Tomcat's connector accepts TLS 1.0 and 1.1 at baseline; only
+#         TLS 1.2 and 1.3 from mid-migration on.
+set -eu
+
+record=/workbench/stages/harrow-vale
+stage=baseline
+if [ -s "$record" ]; then stage=$(cat "$record"); fi
+
+# A key-exchange list from before post-quantum hybrids, as hardening guides
+# gave it.
+classical_kex=curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256
+
+case $stage in
+  baseline)
+    kex=$classical_kex
+    protocols=TLSv1,TLSv1.1,TLSv1.2,TLSv1.3 ;;
+  mid-migration | migrated)
+    kex=mlkem768x25519-sha256,$classical_kex
+    protocols=TLSv1.2,TLSv1.3 ;;
+  *)
+    echo "stage-apply: unknown stage for harrow-vale: $stage" >&2
+    exit 1 ;;
+esac
+
+cat >/etc/ssh/sshd_config.d/hv-app01-stage.conf <<EOF
+# Written by stage-apply for Harrow & Vale's stage: $stage.
+# H01: the key exchange sshd offers, in order.
+KexAlgorithms $kex
+EOF
+
+sed "s/@PROTOCOLS@/$protocols/" /usr/local/tomcat/conf/server.xml.template \
+  >/usr/local/tomcat/conf/server.xml
+
+echo "stage-apply: hv-app01 configured for $stage (KexAlgorithms ${kex%%,*},...; Tomcat protocols $protocols)"

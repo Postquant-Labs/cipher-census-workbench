@@ -9,6 +9,8 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 - `grant-minimal`: the corrected, forced-command key. The sweep then runs.
 - A repository token for the `quillfeather` organization on the workbench forge, read-only: it clones the `shop` codebase and is refused a push.
 
+**Stages:** `baseline` only. Every planted problem is present at every sweep. Asking to stage Quillfeather to `baseline` changes nothing, and any other stage is refused.
+
 ## Planted problems
 
 "Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to the product issue for the gap. A gap is never dropped from the manifest.
