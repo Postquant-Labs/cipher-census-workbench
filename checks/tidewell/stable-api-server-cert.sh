@@ -9,11 +9,14 @@
 # committed CA, mounted where it looks, but issues its default API server
 # certificate itself on every bring-up, for the node's address; the API
 # server serves the committed certificate to a client that asks for
-# api.tidewell.test by SNI, as the sweeper does. See
+# api.tidewell.test by SNI, as the sweeper does. That default certificate,
+# and the kubelet's on port 10250, stay new on every bring-up; the manifest
+# lists them as expected info, and this check proves they are what it says. See
 # clients/tidewell/cluster/kind.yaml and clients/tidewell/throwaway-keys/README.md.
 #
-# CI also compares the served certificate's fingerprint before and after a
-# `make down` / `make up` cycle, and runs this check after it.
+# CI also compares the fingerprints before and after a `make down` / `make up`
+# cycle (the committed ones the same, kubeadm's and the kubelet's new), and
+# runs this check after it.
 source "$(dirname "$0")/../lib.sh"
 
 client=tidewell
@@ -32,13 +35,13 @@ fingerprint() { openssl x509 -noout -fingerprint -sha256 -in "$1" | cut -d= -f2;
 server_cert "$host" "$port" >"$work/served.crt" || fail "$host:$port presented no certificate"
 got=$(fingerprint "$work/served.crt")
 [ "$got" = "$api_cert_sha256" ] \
-  || fail "$host:$port serves $(openssl x509 -noout -subject -issuer -in "$work/served.crt" | xargs), sha256 $got, not the committed api.tidewell.test.crt ($api_cert_sha256)"
+  || fail "$host:$port serves $(openssl x509 -noout -subject -issuer -in "$work/served.crt" | tr '\n' ' '), sha256 $got, not the committed api.tidewell.test.crt ($api_cert_sha256)"
 say "$host:$port serves the committed certificate, sha256 $got"
 
 # 2. The grant's kubeconfig trusts the committed cluster CA.
 grant_kubectl "$client" config view --raw --minify \
     -o jsonpath='{.clusters[0].cluster.certificate-authority-data}' \
-  | base64 -d >"$work/ca.crt" || fail "the kubeconfig holds no cluster CA"
+  | base64 -d >"$work/ca.crt" && [ -s "$work/ca.crt" ] || fail "the kubeconfig holds no cluster CA"
 got=$(fingerprint "$work/ca.crt")
 [ "$got" = "$ca_sha256" ] \
   || fail "the kubeconfig trusts $(openssl x509 -noout -subject -in "$work/ca.crt"), sha256 $got, not the committed kubernetes-ca.crt ($ca_sha256)"
@@ -64,3 +67,15 @@ got=$(fingerprint "$work/default.crt")
 openssl verify -CAfile "$work/ca.crt" "$work/default.crt" >/dev/null \
   || fail "kubeadm's API server certificate is not signed by the committed CA: kubeadm made a CA of its own"
 say "without SNI it serves kubeadm's certificate for this bring-up ($(openssl x509 -noout -ext subjectAltName -in "$work/default.crt" | grep -o 'IP Address:[0-9.]*' | paste -sd' ' -)), signed by the committed CA, sha256 $got"
+
+# 5. The kubelet's serving certificate, on port 10250 at every address the
+#    node has, is self-signed by the kubelet when it starts, so it too is new
+#    on every bring-up (the manifest lists it as expected info).
+{ openssl s_client -connect "$host:10250" -noservername </dev/null 2>/dev/null || true; } \
+  | openssl x509 -outform PEM >"$work/kubelet.crt" || fail "$host:10250 (the kubelet) presented no certificate"
+subject=$(openssl x509 -noout -subject -nameopt multiline -in "$work/kubelet.crt" | sed -n 's/^ *commonName *= *//p')
+grep -qE -- '-control-plane@[0-9]+$' <<<"$subject" \
+  || fail "the kubelet's certificate is not its own self-signed one: CN '$subject'"
+! openssl verify -CAfile "$work/ca.crt" "$work/kubelet.crt" >/dev/null 2>&1 \
+  || fail "the kubelet's certificate is signed by the committed CA; the manifest says it is self-signed per bring-up"
+say "$host:10250 (the kubelet) serves its self-signed certificate for this bring-up, CN $subject, sha256 $(fingerprint "$work/kubelet.crt")"

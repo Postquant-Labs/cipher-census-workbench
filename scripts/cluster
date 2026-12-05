@@ -213,14 +213,16 @@ wait_ready() {
     || die "cert-manager requested a new certificate for booking/app-tls; it must keep the committed one"
 }
 
-# committed_pki: fails unless kubeadm made the cluster under the committed
+# require_committed_ca: fails unless kubeadm made the cluster under the committed
 # CA, mounted at /etc/kubernetes/pki/ca.crt (kind.yaml). A node created
 # without the mount (before it was added) has a CA of its own, so its API
 # server's certificates would change on every bring-up (ADR-0002).
-committed_pki() {
+require_committed_ca() {
   local want got
   want=$(b64 "$keys/kubernetes-ca.crt")
-  got=$(docker exec "$node" cat /etc/kubernetes/pki/ca.crt | base64 | tr -d '\n')
+  got=$(docker exec "$node" cat /etc/kubernetes/pki/ca.crt) \
+    || die "cannot read $node's cluster CA, /etc/kubernetes/pki/ca.crt"
+  got=$(b64 <(printf '%s\n' "$got"))
   [ "$got" = "$want" ] \
     || die "$node's cluster CA is not the committed kubernetes-ca.crt; run make down, then make up, to create the cluster with it"
 }
@@ -293,7 +295,7 @@ up() {
     false) say "starting $node"; docker start "$node" >/dev/null ;;
     *) create ;;
   esac
-  committed_pki
+  require_committed_ca
   connect
   addons
   workloads

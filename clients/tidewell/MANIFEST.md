@@ -39,6 +39,13 @@ The service account's `get`/`list` covers Secrets in every namespace, because T0
 
 Not planted problems, but a sweep of `api.tidewell.test:6443` sees the API server's certificate. The cluster's CA and the API server's certificates are made by **kubeadm**, which kind runs (`kubeadm init`) inside the node; this was confirmed by bringing the cluster up without the committed material, when both were new on every bring-up, the API server's certificate naming the node's Docker-assigned address. kubeadm uses a CA already in `/etc/kubernetes/pki`, so the committed CA is mounted there, and the API server serves a committed certificate for `api.tidewell.test` by SNI. Both are the same on every bring-up (ADR-0002). kubeadm still issues the API server's default certificate per bring-up, for the node's address, served only to a client that does not ask for `api.tidewell.test`. Details, and what else is generated per bring-up: `throwaway-keys/README.md`.
 
+Two certificates the sweeper can reach stay new on every bring-up: one must name the node's Docker-assigned address, and the other is made by a component that takes no committed key. A sweep that reports them gets a new finding ID each run. Expect that, and treat them as `info`:
+
+| Certificate | Where | Severity | Tag |
+|---|---|---|---|
+| kubeadm's default API server certificate (RSA-2048, signed by the committed cluster CA, naming the node's address) | `api.tidewell.test:6443`, served to a client that sends no SNI or another name | info | generated per bring-up by kubeadm |
+| The kubelet's self-signed serving certificate (`CN=<project>-tidewell-control-plane@<time>`) | port 10250 at the node's names (`api.tidewell.test`, `app.tidewell.test`, `pq.tidewell.test`) | info | generated per bring-up by the kubelet |
+
 ## Unplanted codebase
 
 Tidewell's SSO, in front of its cluster, is [dexidp/dex](https://github.com/dexidp/dex) (Go, Apache-2.0), on the forge as `tidewell/dex`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, go-jose in `go.mod`), and are not listed here. It is swept through the same repository token, and does not change between stages.
@@ -52,7 +59,7 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T05: the `ClusterIssuer` and `Certificate` specs, and the certificate `app.tidewell.test` serves
 - T06: the `notify-mtls` Secret
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
-- the cluster's own certificates: `stable-api-server-cert.sh` (`api.tidewell.test:6443` serves the committed certificate, the kubeconfig trusts the committed CA and verifies the API server with it, and kubeadm's per-bring-up certificate is signed by that CA); CI also compares the served fingerprint across `make down` / `make up`
+- the cluster's own certificates: `stable-api-server-cert.sh` (`api.tidewell.test:6443` serves the committed certificate, the kubeconfig trusts the committed CA and verifies the API server with it, kubeadm's per-bring-up certificate is signed by that CA, and the kubelet's is self-signed); CI also compares the fingerprints across `make down` / `make up`: the committed ones the same, kubeadm's and the kubelet's new
 
 Through the repository token, on the codebases as cloned from the forge at the head the stage says (`codebase-heads`):
 - the grant: `grant-repo-token.sh` (clones `booking-api`, `notify-svc` and `dex`, lists only those, refused a push)
