@@ -42,5 +42,10 @@ COPY --chmod=755 shared/ssh-grant/cipher-census-collector shared/ssh-grant/sshd-
 COPY shared/ssh-grant/add-grant-account clients/harrow-vale/hosts/hv-app01/authorized_keys /tmp/grant/
 RUN sh /tmp/grant/add-grant-account /tmp/grant/authorized_keys && rm -r /tmp/grant
 
+# H10: root's known_hosts names hv-ftp01, where an administrator once pushed
+# dispatch files by SFTP. It holds hv-ftp01's real host key (the committed
+# one). The healthcheck requires it.
+COPY --chmod=600 clients/harrow-vale/hosts/hv-app01/known_hosts /root/.ssh/known_hosts
+
 COPY --chmod=755 clients/harrow-vale/hosts/hv-app01/stage-apply clients/harrow-vale/hosts/hv-app01/start clients/harrow-vale/hosts/hv-app01/healthcheck /usr/local/bin/
 CMD ["start"]

@@ -1,5 +1,12 @@
 #!/bin/sh
-# hv-app01 is healthy when Tomcat serves HTTPS on 8443 and sshd answers.
+# hv-app01 is healthy when Tomcat serves HTTPS on 8443 and sshd answers, and
+# root's known_hosts names hv-ftp01 with hv-ftp01's committed host key (H10).
+# The sweeper cannot read that file (its grant runs only the collector), so
+# this is where it is proved; checks/harrow-vale/H10-known-hosts-discovered-target.sh
+# holds the same fingerprint and proves hv-ftp01 serves that key.
 set -eu
 curl -kfsS -o /dev/null https://localhost:8443/
 sshd-healthy
+hv_ftp01_fp=SHA256:HE8raoH7zn2D0zbz+q1K0eorj0r/6I/+7KBxziLjqLM
+entry=$(ssh-keygen -F hv-ftp01 -f /root/.ssh/known_hosts | grep -v '^#')
+[ "$(printf '%s\n' "$entry" | ssh-keygen -l -f - | awk '{ print $2 }')" = "$hv_ftp01_fp" ]

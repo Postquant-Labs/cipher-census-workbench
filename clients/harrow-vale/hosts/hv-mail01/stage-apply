@@ -1,0 +1,51 @@
+#!/bin/sh
+# stage-apply: writes hv-mail01's configuration for Harrow & Vale's current
+# stage, read from /workbench/stages/harrow-vale (the stages volume; no record
+# means baseline). Run by `start` on every start, before sshd and Postfix;
+# `make stage` and `make reset` restart the host to re-apply it.
+#
+# Planted problems that change between stages (clients/harrow-vale/MANIFEST.md):
+#   H01 - sshd's key exchange is classical only at baseline;
+#         mlkem768x25519-sha256 is offered first from mid-migration on.
+#   H05 - Postfix uses 1024-bit DH parameters, /etc/postfix/dh1024.pem, at
+#         baseline and mid-migration. At migrated the file is removed, and
+#         Postfix falls back to its own built-in 2048-bit group.
+set -eu
+
+record=/workbench/stages/harrow-vale
+stage=baseline
+if [ -s "$record" ]; then stage=$(cat "$record"); fi
+
+# The same pre-post-quantum key-exchange list as hv-app01's.
+classical_kex=curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256
+dh_file=/etc/postfix/dh1024.pem
+
+case $stage in
+  baseline)
+    kex=$classical_kex dh=keep ;;
+  mid-migration)
+    kex=mlkem768x25519-sha256,$classical_kex dh=keep ;;
+  migrated)
+    kex=mlkem768x25519-sha256,$classical_kex dh=remove ;;
+  *)
+    echo "stage-apply: unknown stage for harrow-vale: $stage" >&2
+    exit 1 ;;
+esac
+
+cat >/etc/ssh/sshd_config.d/hv-mail01-stage.conf <<EOF
+# Written by stage-apply for Harrow & Vale's stage: $stage.
+# H01: the key exchange sshd offers, in order.
+KexAlgorithms $kex
+EOF
+
+if [ "$dh" = keep ]; then
+  install -m 644 /usr/local/share/hv-mail01/dh1024.pem "$dh_file"
+  postconf -e "smtpd_tls_dh1024_param_file=$dh_file"
+  dh_note="DH parameters $dh_file"
+else
+  rm -f "$dh_file"
+  postconf -X smtpd_tls_dh1024_param_file
+  dh_note="Postfix's built-in DH parameters"
+fi
+
+echo "stage-apply: hv-mail01 configured for $stage (KexAlgorithms ${kex%%,*},...; $dh_note)"

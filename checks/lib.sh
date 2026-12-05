@@ -87,9 +87,9 @@ grant_ssh() {
 # prove_minimal_grant CLIENT GRANT DEST PORT
 # Proves that GRANT, a forced-command grant, is in place for DEST (user@host)
 # and really restricted: it runs only its forced command (the collector stub);
-# an arbitrary command, port forwarding and a PTY are all refused. PORT is an
-# HTTP or HTTPS port on the host, which local forwarding (-W) would reach (and
-# get an HTTP response from) were it allowed.
+# an arbitrary command, port forwarding and a PTY are all refused. PORT is a
+# port a service listens on, on the host (HTTP, HTTPS or SMTP), which local
+# forwarding (-W) would reach were it allowed.
 prove_minimal_grant() {
   local client=$1 grant=$2 dest=$3 port=$4 out rc nonce stub_output
   stub_output="cipher-census-collector stub on ${dest#*@}"
@@ -113,7 +113,9 @@ prove_minimal_grant() {
   rc=0
   out=$(grant_ssh "$client" "$grant" -W "127.0.0.1:$port" "$dest" 2>&1 \
           < <(printf 'HEAD / HTTP/1.0\r\n\r\n')) || rc=$?
-  [ "$rc" -ne 0 ] && grep -q 'stdio forwarding failed' <<<"$out" && ! grep -q '^HTTP/' <<<"$out" \
+  # A forward that got through would show the service's answer: an HTTP status
+  # line, or an SMTP greeting.
+  [ "$rc" -ne 0 ] && grep -q 'stdio forwarding failed' <<<"$out" && ! grep -qE '^(HTTP/|220 )' <<<"$out" \
     || fail "$grant was allowed local port forwarding (exit $rc): $out"
   say "local port forwarding is refused: $out"
 

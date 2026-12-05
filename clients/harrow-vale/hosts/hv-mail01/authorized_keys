@@ -1,0 +1,7 @@
+# ~larkspur/.ssh/authorized_keys on hv-mail01: the SSH access grant Harrow &
+# Vale Logistics gives Larkspur Managed IT. The manifest names one
+# forced-command key for hv-app01 and hv-mail01, so this is the same key as on
+# hv-app01 (throwaway-keys/grants/grant-collector), with the same options.
+#
+# grant-collector: forced to the read-only collector, no forwarding, no PTY.
+command="/usr/local/bin/cipher-census-collector",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,no-user-rc ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINkzl/bY12di6XUtgX9R5wNzkXueRc/cszNn611r+rYE grant-collector (Harrow & Vale Logistics, throwaway)

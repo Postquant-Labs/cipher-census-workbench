@@ -51,6 +51,10 @@ services:
         condition: service_healthy
       hv-app01:
         condition: service_healthy
+      hv-mail01:
+        condition: service_healthy
+      hv-ftp01:
+        condition: service_healthy
       forge:
         condition: service_healthy
 
@@ -127,7 +131,43 @@ services:
     volumes:
       - stages:/workbench/stages:ro # applied on every start
     healthcheck:
-      test: ["CMD", "/usr/local/bin/healthcheck"] # Tomcat's HTTPS and sshd
+      # Tomcat's HTTPS, sshd, and the known_hosts entry for hv-ftp01 (H10)
+      test: ["CMD", "/usr/local/bin/healthcheck"]
       interval: 2s
       timeout: 5s
       retries: 30
+
+  hv-mail01:
+    build:
+      context: .
+      dockerfile: clients/harrow-vale/hosts/hv-mail01/Dockerfile
+    hostname: hv-mail01
+    # Postfix's master makes its /proc/<pid>/fd unreadable, so it cannot be
+    # PID 1: sshd's sessions log to PID 1's stderr (shared/ssh-grant/start-sshd).
+    init: true
+    networks:
+      workbench:
+        aliases: [mail.harrowvale.test]
+    volumes:
+      - stages:/workbench/stages:ro # applied on every start
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"] # Postfix's SMTP greeting and sshd
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # hv-ftp01 is on the network but in no grant: a discovered target, which the
+  # product reports (hv-app01's known_hosts names it, H10) and never touches.
+  hv-ftp01:
+    build:
+      context: .
+      dockerfile: clients/harrow-vale/hosts/hv-ftp01/Dockerfile
+    hostname: hv-ftp01
+    networks:
+      workbench:
+        aliases: [ftp.harrowvale.test]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/sshd-healthy"]
+      interval: 2s
+      timeout: 5s
+      retries: 15

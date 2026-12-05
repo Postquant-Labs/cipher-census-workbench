@@ -28,3 +28,5 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 | H10 | `known_hosts` on `hv-app01` names `hv-ftp01`. That host runs on the workbench but is in no grant, so it is a **discovered target**. | `hv-app01` | all | None. | unknown |
 
 H01, H03 and H05 (and STARTTLS on `hv-mail01`) may be outside what the product detects today. They stay planted (ADR-0004).
+
+`hv-mail01`'s STARTTLS certificate has an RSA-2048 key. That is not a planted problem of its own: TLS 1.2's DHE cipher suites, through which H05 shows, all authenticate with RSA. A sweep may still report it.

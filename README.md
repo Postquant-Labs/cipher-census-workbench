@@ -86,7 +86,17 @@ what the manifest says for that stage.
 | Client | Host | Names on the network | Planted problems |
 |---|---|---|---|
 | Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
-| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04 |
+| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10 |
+| Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
+| Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
+
+`hv-ftp01` is a **discovered target**: it runs on the workbench network, but
+no access grant reaches it. `hv-app01`'s `known_hosts` names it, with its real
+host key, so the product reports it, and never touches it. The sweeper has no
+shell on `hv-app01`, so `hv-app01`'s healthcheck is what proves its
+`known_hosts` holds that entry (`ssh-keygen -F hv-ftp01`, checked against the
+key's fingerprint); the H10 self-check proves from the sweeper that `hv-ftp01`
+is reachable, serves that key, and is named in and reached by no grant.
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
@@ -217,8 +227,9 @@ stub collector there so the restriction is testable without the product.
    `/workbench/grants/<client>` (once per client).
 5. Prove the grants with self-checks. `grant_ssh <client> <grant> ...` in
    `checks/lib.sh` runs ssh with only that key;
-   `prove_minimal_grant <client> <grant> larkspur@<host> <http-port>` proves
-   the forced command and the port-forwarding and PTY refusals
+   `prove_minimal_grant <client> <grant> larkspur@<host> <port>` proves
+   the forced command and the port-forwarding and PTY refusals, `<port>`
+   being one a service on the host listens on (HTTP, HTTPS or SMTP)
    (`checks/quillfeather/Q01-grant-minimal.sh`,
    `checks/harrow-vale/grant-ssh.sh`).
 
@@ -228,7 +239,8 @@ stub collector there so the restriction is testable without the product.
 then runs the client's stage hooks. There are two kinds; a client may have
 both.
 
-- **A host whose configuration changes** (`hv-app01`, H01 and H03): put a
+- **A host whose configuration changes** (`hv-app01`, H01 and H03;
+  `hv-mail01`, H01 and H05): put a
   `stage-apply` script in `clients/<client>/hosts/<host>/`. Its presence is
   what marks the host as staged. Copy it into the image and run it on every
   start, before the host's services: it reads

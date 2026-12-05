@@ -1,0 +1,7 @@
+#!/bin/sh
+# hv-mail01's startup: apply Harrow & Vale's current stage, start sshd beside
+# Postfix, then run Postfix in the foreground as the container's main process.
+set -eu
+stage-apply
+start-sshd
+exec postfix start-fg

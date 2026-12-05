@@ -1,0 +1,8 @@
+#!/bin/bash
+# hv-mail01 is healthy when Postfix greets on port 25 and sshd answers.
+set -euo pipefail
+exec 3<>/dev/tcp/127.0.0.1/25
+read -r -t 2 greeting <&3
+[[ $greeting == "220 "* ]]
+exec 3>&-
+sshd-healthy
