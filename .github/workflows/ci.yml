@@ -89,6 +89,42 @@ jobs:
           make reset && make stage && make check
           make --no-print-directory forge-state > "$RUNNER_TEMP/forge-reset"
           diff -u "$RUNNER_TEMP/forge-before" "$RUNNER_TEMP/forge-reset"
+      # Tidewell's API server serves a committed certificate as
+      # api.tidewell.test, under the committed cluster CA
+      # (clients/tidewell/cluster/kind.yaml): a cluster made anew, by make down
+      # and make up, serves the same ones, while kubeadm's own default
+      # certificate (served without SNI) and the kubelet's are new, as the
+      # manifest says.
+      - name: The API server's certificate is the same after make down and make up
+        run: |
+          set -o pipefail
+          fingerprints() {
+            docker compose --project-name cipher-census-workbench --file compose.yaml exec -T sweeper sh -c '
+              fp() { openssl x509 -noout -fingerprint -sha256 | cut -d= -f2; }
+              echo "api.tidewell.test $(openssl s_client -connect api.tidewell.test:6443 -servername api.tidewell.test </dev/null 2>/dev/null | fp)"
+              echo "cluster-ca $(kubectl --kubeconfig /workbench/kubeconfigs/tidewell config view --raw --minify \
+                -o jsonpath="{.clusters[0].cluster.certificate-authority-data}" | base64 -d | fp)"
+              echo "kubeadm-default $(openssl s_client -connect api.tidewell.test:6443 -noservername </dev/null 2>/dev/null | fp)"
+              echo "kubelet $(openssl s_client -connect api.tidewell.test:10250 -noservername </dev/null 2>/dev/null | fp)"' \
+              | tee "$1"
+            # Four lines, each ending in a fingerprint: none was missed.
+            [ "$(wc -l <"$1")" -eq 4 ] || { echo "expected 4 fingerprints"; exit 1; }
+            if grep -vE '^[a-z.-]+ ([0-9A-F]{2}:){31}[0-9A-F]{2}$' "$1"; then echo "a fingerprint is missing"; exit 1; fi
+          }
+          fingerprints "$RUNNER_TEMP/api-before"
+          make down
+          make up
+          fingerprints "$RUNNER_TEMP/api-after"
+          diff -u <(grep -E '^(api.tidewell.test|cluster-ca) ' "$RUNNER_TEMP/api-before") \
+                  <(grep -E '^(api.tidewell.test|cluster-ca) ' "$RUNNER_TEMP/api-after")
+          # The cluster really was made anew, and what the manifest lists as
+          # generated per bring-up was: kubeadm's and the kubelet's are new.
+          for c in kubeadm-default kubelet; do
+            if [ "$(grep "^$c " "$RUNNER_TEMP/api-before")" = "$(grep "^$c " "$RUNNER_TEMP/api-after")" ]; then
+              echo "the $c certificate did not change across make down / make up"; exit 1
+            fi
+          done
+          make check
       - name: Show logs on failure
         if: failure()
         run: make logs

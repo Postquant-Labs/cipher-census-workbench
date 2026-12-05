@@ -28,7 +28,9 @@
 # app.tidewell.test, pq.tidewell.test (the ingress, on ports 443 and 80) and
 # api.tidewell.test (the API server, on 6443), so the sweeper reaches them
 # with no port published. The sweeper's kubeconfig names api.tidewell.test,
-# which the API server's certificate carries (clients/tidewell/cluster/kind.yaml).
+# for which the API server serves the committed certificate, under the
+# committed cluster CA (clients/tidewell/cluster/kind.yaml mounts both where
+# kubeadm and the API server read them).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -211,6 +213,20 @@ wait_ready() {
     || die "cert-manager requested a new certificate for booking/app-tls; it must keep the committed one"
 }
 
+# require_committed_ca: fails unless kubeadm made the cluster under the committed
+# CA, mounted at /etc/kubernetes/pki/ca.crt (kind.yaml). A node created
+# without the mount (before it was added) has a CA of its own, so its API
+# server's certificates would change on every bring-up (ADR-0002).
+require_committed_ca() {
+  local want got
+  want=$(b64 "$keys/kubernetes-ca.crt")
+  got=$(docker exec "$node" cat /etc/kubernetes/pki/ca.crt) \
+    || die "cannot read $node's cluster CA, /etc/kubernetes/pki/ca.crt"
+  got=$(b64 <(printf '%s\n' "$got"))
+  [ "$got" = "$want" ] \
+    || die "$node's cluster CA is not the committed kubernetes-ca.crt; run make down, then make up, to create the cluster with it"
+}
+
 # grant_kubeconfig: writes the grant's kubeconfig, for the larkspur-sweep
 # service account, to the kubeconfigs volume, which the sweeper mounts
 # read-only at /workbench/kubeconfigs/ (compose.yaml).
@@ -279,6 +295,7 @@ up() {
     false) say "starting $node"; docker start "$node" >/dev/null ;;
     *) create ;;
   esac
+  require_committed_ca
   connect
   addons
   workloads

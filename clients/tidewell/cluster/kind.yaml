@@ -7,17 +7,54 @@
 # directly. No extraPortMappings: nothing is published to the presenter's
 # machine except the API server on its loopback, which kind always does and
 # nothing on the workbench uses.
+#
+# The cluster's CA and the certificate the API server serves as
+# api.tidewell.test are committed (ADR-0002), so a sweep sees the same ones
+# on every bring-up. kind runs `kubeadm init` inside the node, and kubeadm
+# makes the cluster's PKI in /etc/kubernetes/pki: it uses a CA it finds there
+# instead of making one, so the committed CA is mounted there first. kubeadm
+# still issues the API server's default certificate itself, on every
+# bring-up, because that one must name the node's Docker-assigned address and
+# its project-dependent name; the API server serves it only to a client that
+# does not ask for api.tidewell.test by SNI. See
+# clients/tidewell/throwaway-keys/README.md.
+#
+# The mounts' host paths are relative to the repository's root, where
+# scripts/cluster runs kind.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 kubeadmConfigPatches:
   # The grant's kubeconfig names the API server as api.tidewell.test, the
-  # name the sweeper reaches it by, so its certificate must carry that name.
+  # name the sweeper reaches it by. A client asking for that name by SNI is
+  # served the committed certificate; kubeadm's default certificate carries
+  # the name too, for a client that verifies it without sending SNI.
+  # (kind 0.33 writes kubeadm's v1beta3 configuration, whose extraArgs is a
+  # map.)
   - |
     kind: ClusterConfiguration
     apiServer:
       certSANs:
         - api.tidewell.test
+      extraArgs:
+        tls-sni-cert-key: /etc/kubernetes/pki/tidewell/api.tidewell.test.crt,/etc/kubernetes/pki/tidewell/api.tidewell.test.key:api.tidewell.test
 nodes:
   - role: control-plane
     labels:
       ingress-ready: "true"
+    extraMounts:
+      # The cluster's CA, where kubeadm looks for it, so kubeadm signs every
+      # certificate it issues for the API server with it rather than with a
+      # CA of its own. The API server's static pod mounts /etc/kubernetes/pki,
+      # so it reads the SNI certificate from there too.
+      - hostPath: clients/tidewell/throwaway-keys/cluster/kubernetes-ca.crt
+        containerPath: /etc/kubernetes/pki/ca.crt
+        readOnly: true
+      - hostPath: clients/tidewell/throwaway-keys/cluster/kubernetes-ca.key
+        containerPath: /etc/kubernetes/pki/ca.key
+        readOnly: true
+      - hostPath: clients/tidewell/throwaway-keys/cluster/api.tidewell.test.crt
+        containerPath: /etc/kubernetes/pki/tidewell/api.tidewell.test.crt
+        readOnly: true
+      - hostPath: clients/tidewell/throwaway-keys/cluster/api.tidewell.test.key
+        containerPath: /etc/kubernetes/pki/tidewell/api.tidewell.test.key
+        readOnly: true
