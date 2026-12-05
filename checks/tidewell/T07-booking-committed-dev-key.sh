@@ -23,13 +23,14 @@ cd "$work/booking-api"
 
 # prove_dev_key REV: proves $key at REV is the throwaway RSA-2048 private key.
 prove_dev_key() {
-  local pem bits got
+  local pem text bits got
   pem=$(git show "$1:$key") || fail "there is no $key at $1"
-  bits=$(openssl pkey -noout -text <<<"$pem" 2>&1 | sed -n 's/^Private-Key: (\([0-9]*\) bit.*/\1/p')
-  openssl pkey -noout -text <<<"$pem" 2>/dev/null | grep -q '^publicExponent:' \
-    || fail "$key is not an RSA private key"
+  text=$(openssl pkey -noout -text <<<"$pem" 2>&1) || fail "$key at $1 is not a private key: $text"
+  grep -q '^publicExponent:' <<<"$text" || fail "$key is not an RSA private key"
+  bits=$(sed -n 's/^Private-Key: (\([0-9]*\) bit.*/\1/p' <<<"$text")
   [ "$bits" = 2048 ] || fail "$key is a ${bits:-?}-bit key, not 2048"
-  got=$(openssl pkey -pubout -outform DER <<<"$pem" | openssl dgst -sha256 -c | sed 's/^.*= *//')
+  got=$(openssl pkey -pubout -outform DER <<<"$pem" | openssl dgst -sha256 -c | sed 's/^.*= *//') \
+    || fail "could not fingerprint $key's public key"
   [ "$got" = "$fingerprint" ] || fail "$key's public key is $got, not the committed throwaway one"
   say "$key is an RSA-2048 private key, public key SHA-256 $got"
 }
@@ -47,11 +48,11 @@ case $stage in
   mid-migration | migrated)
     [ -z "$holders" ] || fail "booking-api's head still holds a private key at $stage: $holders"
     ! grep -rn 'dev-jwt' src >/dev/null || fail "booking-api still refers to dev-jwt: $(grep -rn 'dev-jwt' src)"
-    removed=$(git log --diff-filter=D --format='%h %s' -- "$key")
+    removed=$(git log -n1 --diff-filter=D --format='%h %s' -- "$key")
     [ -n "$removed" ] || fail "no commit removes $key"
     say "booking-api's head holds no private key; $key was removed by $removed"
     # The removed key is still in history, as a removed secret is.
-    prove_dev_key "$(git log --diff-filter=D --format=%H -- "$key")^"
+    prove_dev_key "$(git log -n1 --diff-filter=D --format=%H -- "$key")^"
     say "and the signing key now comes only from JWT_PRIVATE_KEY_FILE:"
     line_at . src/config.js 11 '^const privateKeyFile = process\.env\.JWT_PRIVATE_KEY_FILE;$'
     ;;

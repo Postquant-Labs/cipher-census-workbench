@@ -16,6 +16,16 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks scans the whole history
       - run: make lint
+      # Tidewell's stage hook accepts each of its stages, and refuses one with
+      # no cluster configuration before make stage records anything.
+      - name: Tidewell's stage hook checks its stages
+        run: |
+          for s in baseline mid-migration migrated; do clients/tidewell/stage-apply --check "$s"; done
+          if clients/tidewell/stage-apply --check no-such-stage 2> "$RUNNER_TEMP/tw.err"; then
+            echo "an unknown stage was not refused"; exit 1
+          fi
+          cat "$RUNNER_TEMP/tw.err"
+          grep -q 'no configuration for no-such-stage' "$RUNNER_TEMP/tw.err"
 
   check:
     runs-on: ubuntu-24.04

@@ -17,7 +17,7 @@ X25519MLKEM768+HKDF-SHA256+A256GCM.
  1 file changed, 34 insertions(+), 19 deletions(-)
 
 diff --git a/internal/webhook/seal.go b/internal/webhook/seal.go
-index bf5fb8e322bbf20fb08cc3a1476188a21195066a..843043c9809167c84d26d5502de138712ba1030a 100644
+index bf5fb8e322bbf20fb08cc3a1476188a21195066a..70872dd1c0596f1baa4bf66446e73b1d3e8a10c3 100644
 --- a/internal/webhook/seal.go
 +++ b/internal/webhook/seal.go
 @@ -8,6 +8,7 @@ import (
@@ -97,7 +97,7 @@ index bf5fb8e322bbf20fb08cc3a1476188a21195066a..843043c9809167c84d26d5502de13871
  func ParseRecipientKey(b []byte) (RecipientKey, error) {
 -	k, err := ecdh.P256().NewPublicKey(b)
 +	if len(b) != 32+mlkem.EncapsulationKeySize768 {
-+		return RecipientKey{}, fmt.Errorf("a recipient key is %d bytes, not %d", 32+mlkem.EncapsulationKeySize768, len(b))
++		return RecipientKey{}, fmt.Errorf("a recipient key must be %d bytes, got %d", 32+mlkem.EncapsulationKeySize768, len(b))
 +	}
 +	x, err := ecdh.X25519().NewPublicKey(b[:32])
 +	if err != nil {

@@ -47,7 +47,7 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 
 Through the repository token, on the codebases as cloned from the forge at the head the stage says (`codebase-heads`):
 - the grant: `grant-repo-token.sh` (clones `booking-api` and `notify-svc`, lists only those, refused a push)
-- T01: `booking-api/src/auth/tokens.js` signs with RS256, and the lifetime on the same line is `24h`, then `1h`
+- T01: `booking-api/src/auth/tokens.js` signs with RS256; its token lifetime is `24h`, then `1h`, each at the same line
 - T02: `notify-svc/internal/webhook/seal.go`, `Seal`: ECDH P-256, then X25519 + ML-KEM-768 at the same place
 - T07: `booking-api/config/dev-jwt.pem` is the committed RSA-2048 key, then gone from the head
 - T08: go-jose in `notify-svc/go.mod`

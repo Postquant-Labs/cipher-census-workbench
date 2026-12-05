@@ -22,8 +22,8 @@
 #   seeds it again, so every codebase is back to its baseline commit alone.
 #   Before recording anything, `stage-apply --check STAGE` is asked for each
 #   stage to be moved through, and a stage it fails is refused, unrecorded:
-#   so a client whose later stages are not built yet (Tidewell) is refused
-#   them, and its stage stays as it was.
+#   so a client whose hook cannot apply a stage (Tidewell's, for a stage with
+#   no cluster configuration) is refused it, and its stage stays as it was.
 # - clients/<client>/hosts/<host>/stage-apply, if present, marks a host whose
 #   configuration changes between stages. The host's image runs that script
 #   on every start, writing its configuration for the recorded stage. After

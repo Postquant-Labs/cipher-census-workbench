@@ -32,7 +32,8 @@ line_at . "$file" 29 'algorithms: \[ALGORITHM\]'
 # Nothing else in the codebase signs a token, or names another algorithm.
 signers=$({ grep -rlE 'jwt\.sign\(' src || true; } | xargs)
 [ "$signers" = "$file" ] || fail "tokens are signed in '$signers', expected only $file"
-algs=$({ grep -rhoE "'(HS|RS|ES|PS)(256|384|512)'|'EdDSA'|'ML-DSA[^']*'" src || true; } | tr -d "'" | sort -u | xargs)
+algs=$({ grep -rhoE "['\"\`]((HS|RS|ES|PS)(256|384|512)|EdDSA|ML-DSA[^'\"\`]*)['\"\`]" src || true; } \
+  | tr -d "'\"\`" | sort -u | xargs)
 [ "$algs" = RS256 ] || fail "booking-api names the JOSE algorithms '$algs', expected only RS256"
 say "the only JOSE algorithm booking-api names is RS256, and only $file signs"
 

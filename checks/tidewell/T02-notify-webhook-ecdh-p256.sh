@@ -35,8 +35,8 @@ case $stage in
     line_at . "$file" 46 'pq, kemCiphertext := to\.MLKEM\.Encapsulate\(\)'
     line_at . "$file" 53 'secret := append\(pq, classical\.\.\.\)'
     line_at . "$file" 55 'hkdf\.Key\(sha256\.New, secret,'
-    grep -q '^	"crypto/mlkem"$' "$file" || fail "$file does not import crypto/mlkem"
-    grep -q '^	MLKEM  \*mlkem\.EncapsulationKey768$' "$file" \
+    grep -qE '^[[:space:]]+"crypto/mlkem"$' "$file" || fail "$file does not import crypto/mlkem"
+    grep -qE '^[[:space:]]+MLKEM[[:space:]]+\*mlkem\.EncapsulationKey768$' "$file" \
       || fail "a RecipientKey holds no ML-KEM-768 encapsulation key"
     [ "$curves" = 'ecdh.X25519()' ] || fail "notify-svc names the curves '$curves', expected only ecdh.X25519()"
     [ "$mlkem" = "./$file" ] || fail "ML-KEM is used in '$mlkem', expected ./$file"
