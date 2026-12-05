@@ -1,0 +1,26 @@
+#!/bin/sh
+# stage-apply STAGE: Tidewell Scheduling's client-level stage hook
+# (scripts/stage). Runs on the presenter's machine, with COMPOSE and PROJECT
+# set, once per stage moved through, in order; on `make reset`, once as
+# `stage-apply baseline`.
+#
+# It applies STAGE's cluster configuration,
+# clients/tidewell/cluster/stages/<stage>/ (scripts/cluster stage): every
+# field that changes between stages, at that stage's values.
+#   T03, T04 - ingress-nginx's TLS groups for app.tidewell.test.
+#
+# stage-apply --check STAGE succeeds only if STAGE is built. Only baseline is,
+# so far: the later stages come with Tidewell's codebases (booking-api,
+# notify-svc), so `make stage` refuses them before recording anything.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+
+if [ "${1-}" = --check ]; then
+  [ $# -eq 2 ] || { echo "usage: stage-apply --check STAGE" >&2; exit 2; }
+  [ -d "$here/cluster/stages/$2" ] && exit 0
+  echo "tidewell's $2 stage is not built yet: only baseline is, and its later stages come with Tidewell's codebases" >&2
+  exit 1
+fi
+
+[ $# -eq 1 ] || { echo "usage: stage-apply STAGE" >&2; exit 2; }
+exec "$here/../../scripts/cluster" stage "$1"

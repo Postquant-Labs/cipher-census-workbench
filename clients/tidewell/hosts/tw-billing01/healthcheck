@@ -1,0 +1,4 @@
+#!/bin/sh
+# tw-billing01 is healthy once nginx answers HTTPS.
+set -e
+wget -q -O /dev/null --no-check-certificate https://127.0.0.1/

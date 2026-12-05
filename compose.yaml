@@ -24,6 +24,12 @@
 #   writes it (`make stage`, `make reset`: scripts/stage). The sweeper and
 #   every host whose configuration changes between stages mount it read-only;
 #   such a host applies its client's stage on every start.
+# - Tidewell Scheduling's cluster is not a service here: kind runs it, and
+#   scripts/cluster (`make up`, `make down`) brings it up after this file's
+#   services and connects its node to the `workbench` network, as
+#   app.tidewell.test, pq.tidewell.test and api.tidewell.test. Its access
+#   grant, a kubeconfig, reaches the sweeper through the kubeconfigs volume,
+#   mounted read-only at /workbench/kubeconfigs/<client>.
 
 networks:
   workbench:
@@ -33,6 +39,8 @@ volumes:
   repo-tokens:
   # Written by stage-store: each client's current stage.
   stages:
+  # Written by kubeconfig-store: each client's Kubernetes access grant.
+  kubeconfigs:
 
 services:
   sweeper:
@@ -46,6 +54,7 @@ services:
       - ./clients/harrow-vale/throwaway-keys/grants:/workbench/grants/harrow-vale:ro
       - repo-tokens:/workbench/repo-tokens:ro
       - stages:/workbench/stages:ro
+      - kubeconfigs:/workbench/kubeconfigs:ro
     depends_on:
       qf-web01:
         condition: service_healthy
@@ -57,6 +66,8 @@ services:
         condition: service_healthy
       forge:
         condition: service_healthy
+      tw-billing01:
+        condition: service_healthy
 
   # Records the clients' stages, for scripts/stage. Never started by `make up`
   # (it has a profile of its own); run once per read or write, off the network.
@@ -67,6 +78,16 @@ services:
     volumes:
       - stages:/workbench/stages
     working_dir: /workbench/stages
+
+  # Writes the clients' Kubernetes access grants (kubeconfigs), for
+  # scripts/cluster. Never started by `make up`; run once per write.
+  kubeconfig-store:
+    image: debian:13.7-slim
+    profiles: [cluster]
+    network_mode: none
+    volumes:
+      - kubeconfigs:/workbench/kubeconfigs
+    working_dir: /workbench/kubeconfigs
 
   # The forge (Larkspur Managed IT's) --------------------------------------
 
@@ -168,6 +189,28 @@ services:
         aliases: [ftp.harrowvale.test]
     healthcheck:
       test: ["CMD", "/usr/local/bin/sshd-healthy"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # Tidewell Scheduling ----------------------------------------------------
+  #
+  # The cluster itself is kind's (scripts/cluster), not a service here.
+
+  # tw-billing01 is on the network but in no grant: the ingress certificate
+  # names it (T09), so the product reports it as a discovered target, and
+  # never touches it. It is outside the cluster, so the cluster grant does not
+  # reach it either.
+  tw-billing01:
+    build:
+      context: .
+      dockerfile: clients/tidewell/hosts/tw-billing01/Dockerfile
+    hostname: tw-billing01
+    networks:
+      workbench:
+        aliases: [legacy-billing.tidewell.test]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"] # HTTPS
       interval: 2s
       timeout: 5s
       retries: 15

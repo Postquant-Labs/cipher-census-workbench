@@ -57,6 +57,20 @@ server_cert() {
     | openssl x509 -outform PEM
 }
 
+# tls_group HOST PORT [S_CLIENT-ARGS...]
+# Prints the key-exchange group a TLS connection to HOST agrees on (such as
+# X25519, prime256v1 or X25519MLKEM768), or nothing if the handshake fails. S_CLIENT-ARGS
+# narrow what the client offers (-groups, -tls1_2). With none, the sweeper's
+# OpenSSL 3.5 offers its defaults, X25519MLKEM768 first.
+tls_group() {
+  local host=$1 port=$2
+  shift 2
+  { openssl s_client -brief -connect "$host:$port" -servername "$host" "$@" </dev/null 2>&1 || true; } \
+    | sed -n -e 's/^Negotiated TLS1\.3 group: *//p' \
+        -e 's/^Peer Temp Key: *ECDH, *\([^,]*\).*/\1/p' \
+        -e 's/^Peer Temp Key: *\([^,]*\).*/\1/p' | head -n1
+}
+
 # SSH access grants -------------------------------------------------------
 #
 # Each client's grant keys are mounted read-only at /workbench/grants/<client>/
@@ -283,6 +297,30 @@ prove_repo_token_grant() {
       || fail "creating a repository at $path was not refused with 403 (HTTP $status): $resp"
     say "creating a repository at $path is refused: HTTP $status"
   done
+}
+
+# Kubernetes service-account grants ---------------------------------------
+#
+# A client whose systems run on a cluster hands Larkspur a kubeconfig for a
+# service account. `make up` (scripts/cluster) writes it to the kubeconfigs
+# volume, mounted read-only at /workbench/kubeconfigs/<client> (compose.yaml).
+
+KUBECONFIGS_DIR=/workbench/kubeconfigs
+
+# grant_kubectl CLIENT KUBECTL-ARGS...
+# Runs `kubectl KUBECTL-ARGS...` with only CLIENT's kubeconfig: no other
+# kubeconfig, and a cache of its own that is removed afterwards.
+grant_kubectl() {
+  local client=$1 file=$KUBECONFIGS_DIR/$1 cache rc=0
+  shift
+  if [ ! -s "$file" ]; then
+    echo "no kubeconfig for $client at $file (is its cluster up? make up)" >&2
+    return 1
+  fi
+  cache=$(mktemp -d)
+  KUBECONFIG=$file kubectl --cache-dir "$cache" --request-timeout=20s "$@" || rc=$?
+  rm -rf "$cache"
+  return "$rc"
 }
 
 # Codebases that change between stages ------------------------------------

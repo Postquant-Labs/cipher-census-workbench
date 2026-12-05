@@ -1,0 +1,55 @@
+# notify-svc, reached only inside the cluster, over mTLS with the notify-mtls
+# Secret (T06: an ECDSA P-256 key, loaded by scripts/cluster from
+# throwaway-keys/cluster/notify-mtls.*).
+#
+# Until the Tidewell codebases ticket builds notify-svc (Go), a placeholder
+# runs in its place, holding the Secret where the service will.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: notify-svc-placeholder
+  namespace: notify
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location / { return 200 "notify-svc (placeholder)\n"; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notify-svc
+  namespace: notify
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: notify-svc}
+  template:
+    metadata:
+      labels: {app: notify-svc}
+    spec:
+      containers:
+        - name: notify-svc
+          image: nginx:1.29.8-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+          ports: [{containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /, port: 8080}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: mtls, mountPath: /etc/notify-mtls, readOnly: true}
+      volumes:
+        - name: conf
+          configMap: {name: notify-svc-placeholder}
+        - name: mtls
+          secret: {secretName: notify-mtls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notify-svc
+  namespace: notify
+spec:
+  selector: {app: notify-svc}
+  ports: [{name: http, port: 80, targetPort: 8080}]

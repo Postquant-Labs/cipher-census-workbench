@@ -1,0 +1,11 @@
+# T05: cert-manager issues Tidewell's certificates from its own CA, with
+# RSA-2048 keys. The CA's key and certificate are committed
+# (clients/tidewell/throwaway-keys/cluster/tidewell-ca.*) and loaded into the
+# tidewell-ca Secret in the cert-manager namespace by scripts/cluster.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: tidewell-ca
+spec:
+  ca:
+    secretName: tidewell-ca

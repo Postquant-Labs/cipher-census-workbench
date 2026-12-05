@@ -10,7 +10,11 @@
 # stage's, never forced (forge/forge-seed, stage_codebase).
 #   H06 - dispatch signs EDI with SHA256withRSA from mid-migration on.
 #   H08 - portal's client-auth PKCS#12 file and its password go at migrated.
+#
+# stage-apply --check STAGE succeeds if STAGE can be applied: every
+# Harrow & Vale stage is built.
 set -eu
+[ "${1-}" != --check ] || exit 0
 [ $# -eq 1 ] || { echo "usage: stage-apply STAGE" >&2; exit 2; }
 [ -n "${COMPOSE-}" ] || { echo "stage-apply: COMPOSE is not set" >&2; exit 2; }
 

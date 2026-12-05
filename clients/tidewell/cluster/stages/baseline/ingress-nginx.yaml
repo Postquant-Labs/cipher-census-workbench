@@ -1,0 +1,18 @@
+# Tidewell's cluster at baseline: the fields that change between stages.
+#
+# Applied by scripts/cluster with server-side apply and its own field manager
+# (tidewell-stage), so only the fields listed here are the stage's: applying
+# another stage's file sets its values and drops any field it no longer
+# lists, and re-applying ingress-nginx's own manifest leaves them alone.
+#
+# T03 and T04: ingress-nginx terminates app.tidewell.test with classical
+# groups only (X25519, P-256), so the endpoint negotiates classical key
+# exchange only. The controller's OpenSSL (3.5) supports X25519MLKEM768; a
+# later stage adds it here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+data:
+  ssl-ecdh-curve: X25519:prime256v1

@@ -36,7 +36,7 @@ These are fetched by a script, pinned to a commit SHA, and never vendored. Each 
 
 ## Running it
 
-- Bring-up is local and one command: `make up`, `make stage CLIENT=<name> STAGE=<stage>`, `make reset`, `make down`. The prerequisites are Docker, `kind` and `kubectl`.
+- Bring-up is local and one command: `make up`, `make stage CLIENT=<name> STAGE=<stage>`, `make reset`, `make down`. The only prerequisite is Docker. Tidewell's cluster also needs `kind` and `kubectl`, but nothing is installed for them: `make up` downloads a pinned, checksummed `kind` into a git-ignored directory in the repository, and `kubectl` runs inside the cluster's node and in the sweeper.
 - A Forgejo forge holds the clients' codebases, with one organization per client. Sweeps use repository-token grants against it.
 - Stages only move forward:
   - For repos, a stage is commits pushed to the forge in order.

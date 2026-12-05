@@ -1,0 +1,327 @@
+#!/usr/bin/env bash
+# cluster: Tidewell Scheduling's Kubernetes cluster, a one-node kind cluster
+# with ingress-nginx and cert-manager, part of the workbench (`make up`,
+# `make down`). Runs on the presenter's machine.
+#
+#   scripts/cluster up            create the cluster if it is not there, bring
+#                                 it to the client's recorded stage, and hand
+#                                 the sweeper its grant; waits until it serves
+#   scripts/cluster stage STAGE   apply STAGE's cluster configuration
+#                                 (clients/tidewell/stage-apply)
+#   scripts/cluster down          delete the cluster, its network and its
+#                                 admin kubeconfig
+#   scripts/cluster status        print the cluster's pods and events
+#   scripts/cluster leftovers     print what `down` should have removed and
+#                                 did not (nothing, normally)
+#
+# COMPOSE is the workbench's `docker compose` command and PROJECT its project
+# name (the Makefile sets both). The cluster is named after the project
+# (<project>-tidewell), so copies side by side do not collide.
+#
+# Nothing is installed on the presenter's machine: kind is fetched, pinned and
+# checksummed, into .tools/ (scripts/fetch), and kubectl runs inside the
+# cluster's node, as the cluster's admin. The admin kubeconfig kind writes
+# stays in .cluster/ (git-ignored), and nothing on the workbench uses it.
+#
+# Networking: kind puts the node on a Docker network of its own, named after
+# the cluster. The node is then connected to the workbench network too, as
+# app.tidewell.test, pq.tidewell.test (the ingress, on ports 443 and 80) and
+# api.tidewell.test (the API server, on 6443), so the sweeper reaches them
+# with no port published. The sweeper's kubeconfig names api.tidewell.test,
+# which the API server's certificate carries (clients/tidewell/cluster/kind.yaml).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+die() { printf 'scripts/cluster: %s\n' "$*" >&2; exit 1; }
+say() { printf '== tidewell cluster: %s\n' "$*"; }
+[ -n "${PROJECT-}" ] || die "PROJECT is not set (run it through make)"
+
+# kindest/node for Kubernetes 1.35, from kind v0.33.0's release notes. 1.35
+# rather than kind's default 1.37: ingress-nginx 1.15 (its last release) and
+# cert-manager 1.21 support it.
+NODE_IMAGE=kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+
+dir=clients/tidewell/cluster
+keys=clients/tidewell/throwaway-keys/cluster
+name=$(tr '_' '-' <<<"$PROJECT")-tidewell
+node=$name-control-plane
+workbench_net=${PROJECT}_workbench
+aliases=(app.tidewell.test pq.tidewell.test api.tidewell.test)
+admin_kubeconfig=$root/.cluster/$name.kubeconfig
+
+# kubectl ARGS...: kubectl as the cluster's admin, inside the node. Reads
+# stdin, so manifests are piped in.
+kubectl() {
+  docker exec -i "$node" kubectl --kubeconfig /etc/kubernetes/admin.conf "$@"
+}
+
+# retry TRIES COMMAND...: runs COMMAND until it succeeds, every 2s, at most
+# TRIES times; for API calls that fail until a webhook is serving.
+retry() {
+  local tries=$1 i out
+  shift
+  for ((i = 1; ; i++)); do
+    out=$("$@" 2>&1) && { [ -z "$out" ] || printf '%s\n' "$out"; return 0; }
+    [ "$i" -lt "$tries" ] || { printf '%s\n' "$out" >&2; return 1; }
+    sleep 2
+  done
+}
+
+# apply [FIELD-MANAGER]: server-side applies the manifests on stdin, under
+# FIELD-MANAGER (default tidewell), retrying while a webhook is not serving.
+apply() {
+  local tmp rc=0
+  tmp=$(mktemp)
+  cat >"$tmp"
+  retry 60 apply_file "$tmp" "${1:-tidewell}" >/dev/null || rc=$?
+  rm -f "$tmp"
+  return "$rc"
+}
+
+apply_file() {
+  kubectl apply --server-side --force-conflicts --field-manager="$2" -f - <"$1"
+}
+
+# manifests FILE...: prints FILE... as one stream of YAML documents.
+manifests() {
+  local f
+  for f; do echo ---; cat "$f"; done
+}
+
+cluster_containers() {
+  docker ps -aq --filter "label=io.x-k8s.kind.cluster=$name"
+}
+
+b64() { base64 <"$1" | tr -d '\n'; }
+
+# tls_secret NAMESPACE NAME CERT KEY [CA [ANNOTATION=VALUE...]]: prints a
+# kubernetes.io/tls Secret holding the committed CERT and KEY (and CA).
+tls_secret() {
+  local ns=$1 secret=$2 crt=$3 key=$4 ca=${5-} a
+  printf 'apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\nmetadata:\n  name: %s\n  namespace: %s\n' "$secret" "$ns"
+  if [ $# -gt 5 ]; then
+    printf '  annotations:\n'
+    for a in "${@:6}"; do printf '    %s: "%s"\n' "${a%%=*}" "${a#*=}"; done
+  fi
+  printf 'data:\n  tls.crt: %s\n  tls.key: %s\n' "$(b64 "$crt")" "$(b64 "$key")"
+  [ -z "$ca" ] || printf '  ca.crt: %s\n' "$(b64 "$ca")"
+}
+
+recorded_stage() {
+  # shellcheck disable=SC2086 # COMPOSE is a command line
+  $COMPOSE --progress quiet run --rm --no-deps -T stage-store \
+    sh -c 'if [ -s tidewell ]; then cat tidewell; else echo baseline; fi'
+}
+
+# stage STAGE: applies STAGE's cluster configuration. Each stage's directory
+# holds every field that changes between stages, at that stage's values (not
+# a change from the stage before), applied under the tidewell-stage field
+# manager, so applying it alone brings the cluster to that stage.
+stage() {
+  local stage=$1
+  [ -d "$dir/stages/$stage" ] || die "tidewell's cluster has no configuration for $stage ($dir/stages/$stage)"
+  manifests "$dir/stages/$stage"/*.yaml | apply tidewell-stage
+}
+
+create() {
+  local kind
+  kind=$(scripts/fetch kind)
+  mkdir -p "$(dirname "$admin_kubeconfig")"
+  say "creating kind cluster $name"
+  KIND_EXPERIMENTAL_DOCKER_NETWORK=$name "$kind" create cluster --name "$name" \
+    --image "$NODE_IMAGE" --config "$dir/kind.yaml" --kubeconfig "$admin_kubeconfig" --wait 120s
+}
+
+connect() {
+  local args=() a
+  if docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}} {{end}}' "$node" \
+      | tr ' ' '\n' | grep -qx "$workbench_net"; then
+    return
+  fi
+  for a in "${aliases[@]}"; do args+=(--alias "$a"); done
+  say "connecting $node to $workbench_net as ${aliases[*]}"
+  docker network connect "${args[@]}" "$workbench_net" "$node"
+}
+
+addons() {
+  local ingress cert_manager
+  ingress=$(scripts/fetch ingress-nginx)
+  cert_manager=$(scripts/fetch cert-manager)
+
+  say "ingress-nginx (with ssl-passthrough, for pq.tidewell.test)"
+  # The controller passes connections through by SNI for an Ingress that asks
+  # (T10): --enable-ssl-passthrough, added after the kind manifest's last arg.
+  awk '
+    { print }
+    $0 == "        - --publish-status-address=localhost" { print "        - --enable-ssl-passthrough"; n++ }
+    END { if (n != 1) { print "scripts/cluster: ingress-nginx manifest: expected one --publish-status-address line, found " n > "/dev/stderr"; exit 1 } }
+  ' "$ingress" | apply upstream
+
+  say "cert-manager"
+  apply upstream <"$cert_manager"
+
+  kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
+  kubectl -n cert-manager rollout status deployment/cert-manager deployment/cert-manager-cainjector \
+    deployment/cert-manager-webhook --timeout=300s
+}
+
+workloads() {
+  say "Tidewell's namespaces, grant, issuer, Secrets and workloads"
+  apply <"$dir/base/namespaces.yaml"
+  apply <"$dir/base/grant.yaml"
+  # Every key and certificate is committed (ADR-0002), the cert-manager
+  # issuer's CA's included.
+  {
+    tls_secret cert-manager tidewell-ca "$keys/tidewell-ca.crt" "$keys/tidewell-ca.key"
+    echo ---
+    tls_secret notify notify-mtls "$keys/notify-mtls.crt" "$keys/notify-mtls.key" "$keys/tidewell-ca.crt"
+    echo ---
+    tls_secret edge pq-tls "$keys/pq.tidewell.test.crt" "$keys/pq.tidewell.test.key" "$keys/tidewell-ca.crt"
+    echo ---
+    # The certificate cert-manager would issue for the app-tls Certificate,
+    # signed once by the tidewell-ca issuer's key and committed, with the
+    # annotations cert-manager gives a Secret it issued, so it keeps it.
+    tls_secret booking app-tls "$keys/app.tidewell.test.crt" "$keys/app.tidewell.test.key" \
+      "$keys/tidewell-ca.crt" \
+      cert-manager.io/certificate-name=app-tls cert-manager.io/issuer-name=tidewell-ca \
+      cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+  } | apply
+  # The ClusterIssuer and Certificate are refused until cert-manager's
+  # webhook serves, and the Ingresses until ingress-nginx's: apply retries.
+  manifests "$dir"/base/{issuer,booking,notify,edge}.yaml | apply
+}
+
+wait_ready() {
+  local want got d
+  say "waiting for the workloads and the ingress certificate"
+  kubectl wait --for=condition=Ready clusterissuer/tidewell-ca --timeout=120s
+  kubectl -n booking wait --for=condition=Ready certificate/app-tls --timeout=120s
+  for d in booking/booking-api notify/notify-svc edge/pq-edge; do
+    kubectl -n "${d%/*}" rollout status "deployment/${d#*/}" --timeout=300s
+  done
+  # cert-manager kept the committed certificate: issuing a new one would
+  # change the product's finding IDs on every run (ADR-0002).
+  want=$(b64 "$keys/app.tidewell.test.crt")
+  got=$(kubectl -n booking get secret app-tls -o jsonpath='{.data.tls\.crt}')
+  [ "$got" = "$want" ] \
+    || die "cert-manager replaced the committed app.tidewell.test certificate in booking/app-tls; it must match the app-tls Certificate's spec"
+  [ -z "$(kubectl -n booking get certificaterequests -o name)" ] \
+    || die "cert-manager requested a new certificate for booking/app-tls; it must keep the committed one"
+}
+
+# grant_kubeconfig: writes the grant's kubeconfig, for the larkspur-sweep
+# service account, to the kubeconfigs volume, which the sweeper mounts
+# read-only at /workbench/kubeconfigs/ (compose.yaml).
+grant_kubeconfig() {
+  local token ca i
+  for ((i = 0; i < 30; i++)); do
+    token=$(kubectl -n larkspur get secret larkspur-sweep-token -o jsonpath='{.data.token}' | base64 -d)
+    [ -z "$token" ] || break
+    sleep 1
+  done
+  [ -n "$token" ] || die "the larkspur-sweep service account's token was never issued"
+  ca=$(docker exec "$node" cat /etc/kubernetes/pki/ca.crt | base64 | tr -d '\n')
+  say "handing the sweeper the grant's kubeconfig (/workbench/kubeconfigs/tidewell)"
+  # shellcheck disable=SC2086 # COMPOSE is a command line
+  $COMPOSE --progress quiet run --rm --no-deps -T kubeconfig-store \
+    sh -c 'umask 022 && cat >tidewell.new && mv tidewell.new tidewell' <<EOF
+# Tidewell Scheduling's access grant to Larkspur Managed IT: the larkspur-sweep
+# service account, which can only get and list (clients/tidewell/cluster/base/grant.yaml).
+apiVersion: v1
+kind: Config
+clusters:
+  - name: tidewell
+    cluster:
+      server: https://api.tidewell.test:6443
+      certificate-authority-data: $ca
+users:
+  - name: larkspur-sweep
+    user:
+      token: $token
+contexts:
+  - name: tidewell
+    context:
+      cluster: tidewell
+      user: larkspur-sweep
+current-context: tidewell
+EOF
+}
+
+# serving: waits until the sweeper reaches app.tidewell.test and
+# pq.tidewell.test, each serving its own certificate.
+serving() {
+  local host i subject
+  for host in app.tidewell.test pq.tidewell.test; do
+    for ((i = 0; ; i++)); do
+      # shellcheck disable=SC2086 # COMPOSE is a command line
+      subject=$($COMPOSE exec -T sweeper sh -c \
+        'openssl s_client -connect "$1:443" -servername "$1" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null' \
+        sh "$host" || true)
+      grep -q "DNS:$host" <<<"$subject" && break
+      [ "$i" -lt 60 ] || die "the sweeper cannot reach $host:443 serving its certificate"
+      sleep 2
+    done
+  done
+  say "app.tidewell.test and pq.tidewell.test are serving"
+}
+
+up() {
+  local s state
+  [ -n "${COMPOSE-}" ] || die "COMPOSE is not set (run it through make)"
+  state=$(docker inspect -f '{{.State.Running}}' "$node" 2>/dev/null || true)
+  case $state in
+    true) say "$name is up" ;;
+    false) say "starting $node"; docker start "$node" >/dev/null ;;
+    *) create ;;
+  esac
+  connect
+  addons
+  workloads
+  s=$(recorded_stage)
+  say "applying $s"
+  stage "$s"
+  wait_ready
+  grant_kubeconfig
+  serving
+}
+
+down() {
+  local kind
+  if [ -n "$(cluster_containers)" ]; then
+    kind=$(scripts/fetch kind)
+    "$kind" delete cluster --name "$name" --kubeconfig "$admin_kubeconfig"
+  fi
+  if docker network inspect "$name" >/dev/null 2>&1; then
+    docker network rm "$name" >/dev/null
+  fi
+  rm -f "$admin_kubeconfig" "$admin_kubeconfig.lock"
+  rmdir "$(dirname "$admin_kubeconfig")" 2>/dev/null || true
+}
+
+# status: prints the cluster's nodes, pods and recent events, if it is up
+# (`make logs`).
+status() {
+  if [ "$(docker inspect -f '{{.State.Running}}' "$node" 2>/dev/null || true)" != true ]; then
+    echo "tidewell cluster $name: not running"
+    return
+  fi
+  echo "== tidewell cluster $name"
+  kubectl get nodes,pods,ingresses,certificates -A -o wide || true
+  kubectl get events -A --sort-by=.lastTimestamp | tail -n 40 || true
+}
+
+leftovers() {
+  docker ps -a --filter "label=io.x-k8s.kind.cluster=$name" --format 'container {{.Names}}'
+  docker network ls --filter "name=^$name\$" --format 'network {{.Name}}'
+  [ ! -e "$admin_kubeconfig" ] || echo "file $admin_kubeconfig"
+}
+
+case ${1-} in
+  up) up ;;
+  stage) [ $# -eq 2 ] || die "usage: scripts/cluster stage STAGE"; stage "$2" ;;
+  down) down ;;
+  status) status ;;
+  leftovers) leftovers ;;
+  *) die "usage: scripts/cluster up|stage STAGE|down|status|leftovers" ;;
+esac

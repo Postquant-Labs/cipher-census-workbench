@@ -8,8 +8,8 @@ container on the workbench's network.
 
 The product itself is licensed separately and is **not** in this repository.
 Nothing here runs it: every planted problem is proved by a **self-check** that
-uses ordinary tools (`openssl`, `ssh`, `git` and `curl` today; later
-`ssh-keyscan`, `keytool`, `kubectl`).
+uses ordinary tools (`openssl`, `ssh`, `ssh-keyscan`, `keytool`, `git`,
+`curl` and `kubectl`).
 
 - Terms: [`GLOSSARY.md`](GLOSSARY.md)
 - Design: [`docs/design.md`](docs/design.md) and decisions in [`docs/adr/`](docs/adr/)
@@ -17,13 +17,23 @@ uses ordinary tools (`openssl`, `ssh`, `git` and `curl` today; later
 
 ## Running it
 
-You need Docker with the compose plugin. Nothing else is installed on your
-machine, and nothing on it is edited: `.test` names resolve only inside the
-workbench network, and no ports are published.
+You need Docker with the compose plugin, and network access the first time.
+Nothing is installed on your machine, and nothing on it is edited: `.test`
+names resolve only inside the workbench network, and no ports are published,
+but one: kind publishes Tidewell's API server on your machine's loopback, at a
+random port, which nothing on the workbench uses.
+
+Tidewell's cluster needs `kind` and `kubectl`, and neither is installed:
+`make up` downloads kind, at a pinned version, checked against its pinned
+SHA-256, into `.tools/` in the repository (git-ignored; `scripts/fetch`), as
+it does ingress-nginx's and cert-manager's manifests. kubectl runs inside the
+cluster's node, as its admin, and in the sweeper, with the grant. You do not
+need kubectl to run the workbench; to look around as the admin with your own,
+use the kubeconfig kind writes to `.cluster/<project>-tidewell.kubeconfig`.
 
 ```sh
-make up      # build and start the hosts, the forge and the sweeper; waits
-             # until healthy, then seeds the forge
+make up      # build and start the hosts, the forge and the sweeper, then
+             # Tidewell's cluster; waits until all serve, then seeds the forge
 make check   # run every self-check from the sweeper
 make check ONLY="Q02 Q03"   # run only some, by manifest ID or prefix
 make stage CLIENT=harrow-vale STAGE=mid-migration   # move a client forward
@@ -31,9 +41,10 @@ make stage   # print each client's stage
 make reset   # return every client to baseline
 make seed    # seed the forge again (idempotent; `make up` does it)
 make forge-state   # print the forge's users, orgs, repos, refs and tokens
-make down    # remove containers, networks and volumes; fails if any are left
+make down    # remove containers, networks, volumes and the cluster; fails if
+             # any are left
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test
-make logs    # container logs
+make logs    # container logs, and the cluster's pods and events
 make help    # list targets
 ```
 
@@ -48,14 +59,16 @@ OpenSSL 3 refuses TLS 1.0 and 1.1 above security level 0, so both the hosts
 that plant legacy protocols and the sweeper's client use `@SECLEVEL=0`.
 
 Set `PROJECT=<name>` on any target to run a second copy side by side (for
-example in another git worktree).
+example in another git worktree). Tidewell's kind cluster is named after it,
+`<name>-tidewell`.
 
 CI (`.github/workflows/ci.yml`) runs `make lint` and `make up && make check`
 on every pull request and push to `main`, walks Harrow & Vale through its
 stages with `make check` at each (bringing it up again at `mid-migration`, to
-prove the stage survives `make up`), checks that going back is refused and
-that `make reset` restores baseline and leaves the forge as it was first
-seeded, then runs `make down`.
+prove the stage survives `make up`), checks that going back is refused, that
+Tidewell's unbuilt stages are refused and leave it at baseline, and that
+`make reset` restores baseline and leaves the forge as it was first seeded,
+then runs `make down`.
 
 ### Stages
 
@@ -69,8 +82,10 @@ show. A freshly brought-up workbench has every client at `baseline`.
   is refused, naming `make reset`. Asking for the current stage re-applies it.
 - `make reset` returns every client to `baseline`.
 - Quillfeather Florist has a single stage: `STAGE=baseline` changes nothing,
-  and any other stage is refused. Tidewell is refused until it has something
-  that changes between stages.
+  and any other stage is refused. Tidewell Scheduling's cluster is staged,
+  but only `baseline` is built so far: `STAGE=baseline` re-applies it, and
+  `mid-migration` and `migrated` are refused before anything is recorded, so
+  it stays at baseline. They come with Tidewell's codebases.
 - `make reset` also empties the forge (every organization's repositories are
   deleted) and seeds
   it again, so it holds only the baselines and none of the commits stages
@@ -93,6 +108,8 @@ what the manifest says for that stage.
 | Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
+| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T04, T05, T06, T09, T10 |
+| Tidewell Scheduling | `tw-billing01` (nginx), in no grant | `legacy-billing.tidewell.test` (HTTPS) | none: the discovered target of T09 |
 
 `hv-ftp01` is a **discovered target**: it runs on the workbench network, but
 no access grant reaches it. `hv-app01`'s `known_hosts` names it, with its real
@@ -111,8 +128,75 @@ is reachable, serves that key, and is named in and reached by no grant.
 The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
 provider's, and holds every client's codebases.
 
-Tidewell Scheduling and Harrow & Vale's unplanted codebase are not built
-yet; the manifests and `docs/design.md` describe what is planned.
+Tidewell Scheduling's codebases (booking-api, notify-svc), its later stages
+and the unplanted codebases are not built yet; the manifests and
+`docs/design.md` describe what is planned. Until then, placeholders answer
+for booking-api and notify-svc in the cluster.
+
+### Tidewell's cluster
+
+`scripts/cluster up` (run by `make up`, after the compose services are up)
+creates a one-node kind cluster named `<project>-tidewell` from
+`clients/tidewell/cluster/kind.yaml`, if it is not there, and brings it to
+Tidewell's recorded stage. `make down` deletes it (`scripts/cluster down`),
+and fails if its node, its network or its admin kubeconfig is left.
+
+- **Network.** kind puts the node on a Docker network of its own, named after
+  the cluster. The node is then connected to the `workbench` network as
+  `app.tidewell.test`, `pq.tidewell.test` and `api.tidewell.test`.
+  ingress-nginx listens on the node's ports 80 and 443 (host ports in kind's
+  manifest for it), and the API server on 6443, whose certificate carries
+  `api.tidewell.test`. So the sweeper reaches all three by name, and the
+  presenter's machine is not touched.
+- **What runs.** ingress-nginx 1.15 (with `--enable-ssl-passthrough`) and
+  cert-manager 1.21, from their pinned manifests, then Tidewell's own objects
+  in `clients/tidewell/cluster/base/`: its namespaces, the grant, the
+  `tidewell-ca` ClusterIssuer, booking-api behind `app.tidewell.test`,
+  notify-svc, and pq-edge behind `pq.tidewell.test`. Everything is applied
+  server-side, so `make up` again re-applies it without disturbing a stage.
+- **Keys.** Every key and certificate in a Secret is committed, under
+  `clients/tidewell/throwaway-keys/cluster/`, and loaded by `scripts/cluster`.
+  That includes the certificate cert-manager issues for `app.tidewell.test`:
+  the committed one matches the `app-tls` Certificate's spec, so cert-manager
+  keeps it, and `scripts/cluster up` fails if it ever issues another (see the
+  keys' README).
+- **Two kinds of TLS endpoint.** ingress-nginx terminates `app.tidewell.test`
+  with the TLS groups its ConfigMap's `ssl-ecdh-curve` names, which apply to
+  every host it terminates. `pq.tidewell.test` needs different groups, so
+  ingress-nginx passes it through, by SNI, to pq-edge, an nginx in the `edge`
+  namespace that terminates it with groups of its own. Both run OpenSSL 3.5,
+  which has `X25519MLKEM768`.
+- **The grant.** `clients/tidewell/cluster/base/grant.yaml`: the
+  `larkspur-sweep` service account in the `larkspur` namespace, with `get`
+  and `list` on resources listed one by one (never `*`, which would include
+  subresources such as `pods/exec`), across every namespace, Secrets included.
+  Its token is a long-lived service-account token Secret, issued at bring-up.
+  `scripts/cluster` writes a kubeconfig for it, naming
+  `https://api.tidewell.test:6443` and the cluster's CA, to the `kubeconfigs`
+  volume (only `kubeconfig-store`, which `make up` never starts, writes it),
+  which the sweeper mounts read-only at `/workbench/kubeconfigs/tidewell`.
+  Self-checks read the cluster with `grant_kubectl tidewell ...`
+  (`checks/lib.sh`), with nothing but that kubeconfig, and
+  `checks/tidewell/grant-service-account.sh` proves the grant is only
+  `get`/`list`.
+- **Stages.** `clients/tidewell/cluster/stages/<stage>/` holds every field of
+  the cluster that changes between stages, at that stage's values (not a
+  change from the stage before). It is applied server-side under a field
+  manager of its own, `tidewell-stage`, so applying a stage's directory sets
+  its fields and drops any field it no longer lists, and re-applying the base
+  or the upstream manifests leaves them alone. `clients/tidewell/stage-apply`
+  (the client's stage hook) applies it on `make stage` and `make reset`, and
+  `make up` applies the recorded stage's. Only `baseline` exists so far, so
+  the hook's `--check` refuses the others before `make stage` records them.
+
+To add a stage to the cluster: add `clients/tidewell/cluster/stages/<stage>/`
+with the whole of the stage-dependent configuration (to put
+`X25519MLKEM768` in front of `app.tidewell.test`, a copy of the baseline's
+ingress-nginx ConfigMap with `ssl-ecdh-curve: X25519MLKEM768:X25519:prime256v1`),
+and branch the self-checks on `client_stage tidewell`. An object that exists
+only from some stage on (a Deployment that a later stage adds) also needs
+removing when going back to baseline: server-side apply drops fields, not
+objects.
 
 ## Layout
 
@@ -135,6 +219,9 @@ clients/<client>/stage-apply   the client's stage hook (Harrow & Vale's pushes s
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
+clients/tidewell/cluster/      Tidewell's kind cluster: its kind config, base/ objects and stages/
+scripts/cluster                brings Tidewell's cluster up and down (make up, make down)
+scripts/fetch                  downloads pinned kind and manifests into .tools/, checksummed
 scripts/stage                  moves clients between stages (make stage, make reset)
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 ```

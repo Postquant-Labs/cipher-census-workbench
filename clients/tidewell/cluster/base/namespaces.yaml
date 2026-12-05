@@ -1,0 +1,21 @@
+# Tidewell Scheduling's namespaces. ingress-nginx and cert-manager bring their
+# own.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: booking # booking-api, behind app.tidewell.test
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: notify # notify-svc
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: edge # pq-edge, behind pq.tidewell.test
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: larkspur # Larkspur Managed IT's access grant

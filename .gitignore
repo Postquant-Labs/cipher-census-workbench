@@ -1,0 +1,4 @@
+# Pinned downloads (scripts/fetch), kept between runs.
+.tools/
+# Tidewell's cluster's admin kubeconfig (scripts/cluster), removed by make down.
+.cluster/

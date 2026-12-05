@@ -31,9 +31,17 @@ Tidewell Scheduling is a fictional appointment-booking SaaS. Larkspur Managed IT
 | T09 | A certificate SAN names `legacy-billing.tidewell.test`. That host runs on the workbench but is in no grant, so it is a **discovered target**: reported, never touched. | Ingress certificate | all | None. | unknown |
 | T10 | **Negative control:** `pq.tidewell.test` already negotiates hybrid key exchange only. Nothing should be reported above info. | TLS endpoint | all | None. | unknown |
 
+The service account's `get`/`list` covers Secrets in every namespace, because T06 is a key in a Secret. That reads every private key in the cluster, the cert-manager CA's included; no Secret holds another service account's token, so it reaches no further than the grant's own rights.
+
+`pq.tidewell.test`'s certificate has an ECDSA P-256 key, signed by Tidewell's CA. T10 is about its key exchange; a sweep may still report the certificate.
+
 ## Self-checks
 
-To be written with the bring-up tooling. One check per row, for example:
-- T04 and T10: `openssl s_client -groups`
-- T05: `kubectl get certificate -o yaml`
-- T07: the file exists at that stage's commit.
+In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's kubeconfig where they read the cluster:
+- the grant: `grant-service-account.sh` (a `SelfSubjectRulesReview` in each namespace shows only `get`/`list`)
+- T04, T10: `openssl s_client -groups`
+- T05: the `ClusterIssuer` and `Certificate` specs, and the certificate `app.tidewell.test` serves
+- T06: the `notify-mtls` Secret
+- T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
+
+T01, T02, T03, T07 and T08 come with Tidewell's codebases and its later stages.

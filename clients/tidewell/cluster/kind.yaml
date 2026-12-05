@@ -1,0 +1,23 @@
+# Tidewell Scheduling's cluster: one kind node (scripts/cluster up).
+#
+# The node runs ingress-nginx with host ports 80 and 443 (its kind manifest
+# schedules it on a node labelled ingress-ready), and is connected to the
+# workbench network as app.tidewell.test, pq.tidewell.test and
+# api.tidewell.test, so the sweeper reaches the ingress and the API server
+# directly. No extraPortMappings: nothing is published to the presenter's
+# machine except the API server on its loopback, which kind always does and
+# nothing on the workbench uses.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+kubeadmConfigPatches:
+  # The grant's kubeconfig names the API server as api.tidewell.test, the
+  # name the sweeper reaches it by, so its certificate must carry that name.
+  - |
+    kind: ClusterConfiguration
+    apiServer:
+      certSANs:
+        - api.tidewell.test
+nodes:
+  - role: control-plane
+    labels:
+      ingress-ready: "true"

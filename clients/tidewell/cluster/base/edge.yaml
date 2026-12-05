@@ -1,0 +1,86 @@
+# T10, the negative control: pq.tidewell.test negotiates hybrid key exchange
+# only (X25519MLKEM768, TLS 1.3).
+#
+# ingress-nginx sets TLS groups for every host it terminates at once (its
+# ConfigMap's ssl-ecdh-curve), and app.tidewell.test must stay classical at
+# baseline (T04). So ingress-nginx passes pq.tidewell.test's connections
+# through untouched (ssl-passthrough, chosen by SNI), and pq-edge, an nginx
+# built on OpenSSL 3.5, terminates them. Its key and certificate are
+# committed (throwaway-keys/cluster/pq.tidewell.test.*) and loaded into the
+# pq-tls Secret by scripts/cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pq-edge
+  namespace: edge
+data:
+  default.conf: |
+    server {
+      listen 8443 ssl;
+      server_name pq.tidewell.test;
+      ssl_certificate     /etc/nginx/tls/tls.crt;
+      ssl_certificate_key /etc/nginx/tls/tls.key;
+      # Hybrid key exchange only: TLS 1.2 has no hybrid group, so TLS 1.3 only.
+      ssl_protocols TLSv1.3;
+      ssl_ecdh_curve X25519MLKEM768;
+      location / { return 200 "pq.tidewell.test\n"; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pq-edge
+  namespace: edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: pq-edge}
+  template:
+    metadata:
+      labels: {app: pq-edge}
+    spec:
+      containers:
+        - name: pq-edge
+          # nginx 1.29.8 on Alpine 3.23, with OpenSSL 3.5.
+          image: nginx:1.29.8-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+          ports: [{containerPort: 8443}]
+          readinessProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 2
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: tls, mountPath: /etc/nginx/tls, readOnly: true}
+      volumes:
+        - name: conf
+          configMap: {name: pq-edge}
+        - name: tls
+          secret: {secretName: pq-tls}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pq-edge
+  namespace: edge
+spec:
+  selector: {app: pq-edge}
+  ports: [{name: https, port: 443, targetPort: 8443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pq
+  namespace: edge
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-passthrough: "true"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: pq.tidewell.test
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: pq-edge
+                port: {name: https}

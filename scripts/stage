@@ -16,10 +16,14 @@
 # records each stage in turn and, for each, runs the client's stage hooks:
 #
 # - clients/<client>/stage-apply STAGE, if present: run here, once per stage
-#   in order (so commits a stage pushes go in order), with COMPOSE set. On
-#   --reset it runs once, with `baseline`, and must return the client's
-#   systems to baseline. Before that, --reset empties the forge and seeds it
-#   again, so every codebase is back to its baseline commit alone.
+#   in order (so commits a stage pushes go in order), with COMPOSE and PROJECT
+#   set. On --reset it runs once, with `baseline`, and must return the
+#   client's systems to baseline. Before that, --reset empties the forge and
+#   seeds it again, so every codebase is back to its baseline commit alone.
+#   Before recording anything, `stage-apply --check STAGE` is asked for each
+#   stage to be moved through, and a stage it fails is refused, unrecorded:
+#   so a client whose later stages are not built yet (Tidewell) is refused
+#   them, and its stage stays as it was.
 # - clients/<client>/hosts/<host>/stage-apply, if present, marks a host whose
 #   configuration changes between stages. The host's image runs that script
 #   on every start, writing its configuration for the recorded stage. After
@@ -146,6 +150,14 @@ stage() {
     fi
     i=$((i + 1))
   done
+
+  # A client hook may not have every stage built yet: ask it first, so a
+  # stage it cannot apply is refused before anything is recorded.
+  if [ -x "clients/$client/stage-apply" ]; then
+    for s in $steps; do
+      "clients/$client/stage-apply" --check "$s" || die "$client cannot move to $s"
+    done
+  fi
 
   # Each stage is recorded before it is applied, so if applying fails, asking
   # for the same stage again applies it again.

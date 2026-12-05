@@ -3,4 +3,6 @@
 .git
 .github
 .claude
+.tools
+.cluster
 docs
