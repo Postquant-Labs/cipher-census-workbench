@@ -37,7 +37,7 @@ The service account's `get`/`list` covers Secrets in every namespace, because T0
 
 ## Unplanted codebase
 
-Tidewell's SSO, in front of its cluster, is [dexidp/dex](https://github.com/dexidp/dex) (Go, Apache-2.0), on the forge as `tidewell/dex`, unmodified, at commit `5bd1b03ab2efb3ec20607df2b0541d7344ec86fe` (`clients/unplanted-codebases`). Nothing is planted in it: its findings are real (RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, go-jose in `go.mod`), and are not listed here. It is swept through the same repository token, and does not change between stages.
+Tidewell's SSO, in front of its cluster, is [dexidp/dex](https://github.com/dexidp/dex) (Go, Apache-2.0), on the forge as `tidewell/dex`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, go-jose in `go.mod`), and are not listed here. It is swept through the same repository token, and does not change between stages.
 
 ## Self-checks
 

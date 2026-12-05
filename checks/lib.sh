@@ -8,7 +8,9 @@
 # the problem or with its fix. For a problem with an access grant, a second self-check
 # proves the corrected grant the product asks for is in place and restricted;
 # a grant that serves several problems (a repository token) has a grant-<slug>
-# check proving it is in place and restricted.
+# check proving it is in place and restricted. An unplanted codebase has no
+# planted problem: its unplanted-<repo> check proves it is on the forge,
+# unmodified, at its pinned commit (prove_unplanted_codebase).
 #
 # Sourcing this file turns on `set -euo pipefail` for the check, so any
 # unexpected error fails it.
@@ -408,7 +410,7 @@ unplanted_pin() {
 # HEAD, is the pinned commit, there are no tags, and the commit carries the
 # project's own license at the top of its tree.
 prove_unplanted_codebase() {
-  local client=$1 repo=$2 upstream sha license url refs symref main head others work file out
+  local client=$1 repo=$2 upstream sha license url refs symref main head others work file f out
   read -r upstream sha license < <(unplanted_pin "$client" "$repo")
   url=$FORGE_URL/$client/$repo.git
 
@@ -433,7 +435,10 @@ prove_unplanted_codebase() {
     || fail "$client's token could not clone $client/$repo: $out"
   [ "$(git -C "$work/$repo" rev-parse HEAD)" = "$sha" ] \
     || fail "$client/$repo cloned at $(git -C "$work/$repo" rev-parse HEAD), not $sha"
-  file=$(cd "$work/$repo" && ls -d LICENSE* 2>/dev/null | head -n1)
+  file=
+  for f in "$work/$repo"/LICENSE*; do
+    if [ -f "$f" ]; then file=${f##*/}; break; fi
+  done
   [ -n "$file" ] || fail "$client/$repo has no LICENSE file at its top level"
   case $license in
     Apache-2.0) grep -q 'Apache License' "$work/$repo/$file" ;;

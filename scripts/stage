@@ -182,6 +182,9 @@ reset() {
   # Empty the forge and seed it again, so it holds only the baselines: the
   # commits stages pushed are gone with the repositories that held them.
   echo "== the forge: emptied and seeded again"
+  # The unplanted codebases' clones first, so the forge is not left empty
+  # for want of them (a no-op once fetched).
+  scripts/fetch unplanted >/dev/null
   "${compose[@]}" exec -T forge forge-seed --empty
   "${compose[@]}" exec -T forge forge-seed >/dev/null
   for client in $(clients); do

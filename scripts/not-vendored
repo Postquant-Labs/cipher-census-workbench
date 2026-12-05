@@ -22,7 +22,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 echo "== the unplanted codebases' clones are git-ignored"
-git -C "$root" check-ignore -q .tools/unplanted/tidewell/dex.git \
+git -C "$root" check-ignore -q .tools/unplanted/ \
   || fail ".tools/unplanted/ is not git-ignored"
 echo "ok: .tools/unplanted/ is git-ignored"
 

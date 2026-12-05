@@ -37,7 +37,7 @@ The Forgejo instance on the workbench's network that holds the fictional clients
 _Avoid_: Git server, GitHub
 
 **Unplanted codebase**:
-A pinned copy of a real open-source project in the workbench, whose findings nobody staged.
+A real open-source project that a fictional client owns, on the forge unmodified at a pinned commit, whose findings nobody staged. It is fetched, never committed to the workbench.
 _Avoid_: Wild repo, third-party target
 
 **Published report**:

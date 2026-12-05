@@ -310,10 +310,10 @@ owns, on the forge unmodified, so its findings are real and nobody staged
 them. Each is pinned to a commit in `clients/unplanted-codebases`, the only
 place the pins are kept, and nothing of it is committed to this repository:
 
-| Client | On the forge | Upstream | Pinned commit | License |
-|---|---|---|---|---|
-| Tidewell Scheduling (its SSO) | `tidewell/dex` | [dexidp/dex](https://github.com/dexidp/dex) | `5bd1b03ab2efb3ec20607df2b0541d7344ec86fe` | Apache-2.0 |
-| Harrow & Vale Logistics (its customer portal's login) | `harrow-vale/node-oidc-provider` | [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider) | `48924b4be24cc0b9abb2ee2a6f8fde0167b9335b` | MIT |
+| Client | On the forge | Upstream | License |
+|---|---|---|---|
+| Tidewell Scheduling (its SSO) | `tidewell/dex` | [dexidp/dex](https://github.com/dexidp/dex) | Apache-2.0 |
+| Harrow & Vale Logistics (its customer portal's login) | `harrow-vale/node-oidc-provider` | [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider) | MIT |
 
 - `scripts/fetch unplanted` (run by `make up`, `make seed` and `make lint`)
   clones each, with its history up to the pin and nothing else, into a bare
