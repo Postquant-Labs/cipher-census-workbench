@@ -1,6 +1,7 @@
 # cipher-census workbench. Only Docker (with the compose plugin) is required:
-# kind is fetched, pinned, into .tools/ (scripts/fetch), and kubectl runs
-# inside the cluster's node and in the sweeper. Run `make help` for the targets.
+# kind and the unplanted codebases are fetched, pinned, into .tools/
+# (scripts/fetch), and kubectl runs inside the cluster's node and in the
+# sweeper. Run `make help` for the targets.
 
 # Compose project name. Override to run two copies side by side.
 PROJECT ?= cipher-census-workbench
@@ -23,11 +24,14 @@ help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
 
 up: ## Build and start the workbench and Tidewell's cluster, and seed the forge; returns once all serve
+	@# Before the forge starts: it mounts the clones (.tools/unplanted).
+	@scripts/fetch unplanted >/dev/null
 	$(COMPOSE) up --detach --build --wait
 	@$(SCRIPT_ENV) scripts/cluster up
 	$(MAKE) --no-print-directory seed
 
-seed: ## Seed the forge with the clients' codebases and tokens (idempotent; `make up` runs it)
+seed: ## Seed the forge with the clients' codebases (unplanted ones included) and tokens (idempotent; `make up` runs it)
+	@scripts/fetch unplanted >/dev/null
 	$(COMPOSE) exec -T forge forge-seed
 
 forge-state: ## Print the forge's users, organizations, repositories, refs and tokens
@@ -48,8 +52,9 @@ down: ## Stop the workbench; remove its containers, networks, volumes and cluste
 check: ## Run the self-checks from the sweeper (needs `make up`)
 	$(COMPOSE) exec -T sweeper /workbench/checks/run.sh $(ONLY)
 
-lint: ## Scan for secrets outside the throwaway-keys directories
+lint: ## Scan for secrets outside the throwaway-keys directories, and for vendored upstream source
 	scripts/secret-scan.sh
+	scripts/not-vendored
 
 ps: ## Show the workbench's containers
 	$(COMPOSE) ps

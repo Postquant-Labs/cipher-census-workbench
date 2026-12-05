@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# not-vendored (`make lint`): proves no unplanted codebase is committed to this
+# repository. They are pushed to the forge from scripts/fetch's clones in
+# .tools/unplanted/ (git-ignored) and nowhere else (clients/unplanted-codebases).
+#
+# 1. The clones' directory is git-ignored.
+# 2. Self-test: a repository with one of a project's files committed, renamed
+#    and moved, is caught; so the comparison below is not vacuous.
+# 3. No pinned commit is in this repository, and no file in its history (any
+#    branch) or its index is byte for byte a file from a project's history up
+#    to its pin (compared by git blob ID, so a renamed or moved copy is caught).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null LC_ALL=C
+# git's ID of the empty file, which any repository may hold.
+EMPTY_BLOB=e69de29bb2d1d6434b8b29ae775ad8c2d091b391
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+unplanted=$("$root/scripts/fetch" unplanted)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "== the unplanted codebases' clones are git-ignored"
+git -C "$root" check-ignore -q .tools/unplanted/tidewell/dex.git \
+  || fail ".tools/unplanted/ is not git-ignored"
+echo "ok: .tools/unplanted/ is git-ignored"
+
+# upstream_blobs: every blob of every unplanted codebase's history up to its
+# pin (its clone holds nothing else), sorted, the empty file left out.
+for clone in "$unplanted"/*/*.git; do
+  git -c safe.directory='*' -C "$clone" cat-file --batch-all-objects \
+    --batch-check='%(objecttype) %(objectname)'
+done | awk -v e="$EMPTY_BLOB" '$1 == "blob" && $2 != e { print $2 }' | sort -u >"$tmp/upstream"
+[ -s "$tmp/upstream" ] || fail "no blobs in $unplanted's clones"
+
+# vendored REPO: prints each file in REPO's history or index that is an
+# upstream file, as "BLOB PATH".
+vendored() {
+  { git -C "$1" rev-list --objects --all; git -C "$1" ls-files --stage | awk '{ print $2, $4 }'; } \
+    | sort -u -k1,1 | join - "$tmp/upstream"
+}
+
+echo "== self-test: a committed upstream file is caught"
+for clone in "$unplanted"/*/*.git; do
+  # The first non-empty file at the pin, copied under another name.
+  read -r path blob < <(git -c safe.directory='*' -C "$clone" ls-tree -r main \
+    | awk -v e="$EMPTY_BLOB" '$2 == "blob" && $3 != e { print $4, $3; exit }')
+  rm -rf "$tmp/probe"
+  git init --quiet "$tmp/probe"
+  mkdir -p "$tmp/probe/elsewhere"
+  git -c safe.directory='*' -C "$clone" cat-file blob "$blob" >"$tmp/probe/elsewhere/renamed"
+  git -C "$tmp/probe" add .
+  git -C "$tmp/probe" -c user.name=probe -c user.email=probe@example.test commit --quiet -m probe
+  [ -n "$(vendored "$tmp/probe")" ] \
+    || fail "a committed copy of $(basename "$clone" .git)'s $path was not caught"
+  echo "ok: a renamed copy of $(basename "$clone" .git)'s $path is caught"
+done
+
+echo "== no unplanted codebase is committed here"
+while read -r client repo _ sha _; do
+  case $client in ''|'#'*) continue ;; esac
+  ! git -C "$root" cat-file -e "$sha^{commit}" 2>/dev/null \
+    || fail "$client/$repo's pinned commit $sha is in this repository"
+done <"$root/clients/unplanted-codebases"
+found=$(vendored "$root")
+[ -z "$found" ] || fail "upstream files are committed to this repository:
+$found"
+echo "ok: no pinned commit, and none of $(wc -l <"$tmp/upstream" | tr -d ' ') upstream files, in this repository's history or index"

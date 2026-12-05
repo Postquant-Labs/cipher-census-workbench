@@ -383,6 +383,66 @@ clone_staged_codebase() {
   say "$client/$repo main is its $stage head $head, $(git -C "$dir" rev-list --count HEAD) commit(s): $(git -C "$dir" log --format=%s | paste -sd'|' | sed 's/|/ <- /g')"
 }
 
+# Unplanted codebases -----------------------------------------------------
+#
+# A real open-source project a fictional client owns, pushed to the forge as
+# <client>/<repo> unmodified, at the commit clients/unplanted-codebases pins
+# (scripts/fetch, forge/forge-seed). The sweeper mounts that file read-only at
+# /workbench/unplanted-codebases, so the pin a check compares with is the one
+# that was fetched and pushed.
+
+UNPLANTED_PINS=/workbench/unplanted-codebases
+
+# unplanted_pin CLIENT REPO
+# Prints "UPSTREAM SHA LICENSE" for CLIENT's unplanted codebase REPO.
+unplanted_pin() {
+  local pin
+  pin=$(awk -v c="$1" -v r="$2" '$1 == c && $2 == r { print $3, $4, $5 }' "$UNPLANTED_PINS")
+  [ -n "$pin" ] || fail "$UNPLANTED_PINS pins no $1/$2"
+  printf '%s\n' "$pin"
+}
+
+# prove_unplanted_codebase CLIENT REPO
+# Proves CLIENT's unplanted codebase REPO is on the forge as its pin says,
+# with only CLIENT's repository token: `main`, the forge's only branch and its
+# HEAD, is the pinned commit, there are no tags, and the commit carries the
+# project's own license at the top of its tree.
+prove_unplanted_codebase() {
+  local client=$1 repo=$2 upstream sha license url refs symref main head others work file out
+  read -r upstream sha license < <(unplanted_pin "$client" "$repo")
+  url=$FORGE_URL/$client/$repo.git
+
+  # Lines are "OID<tab>REF", and, first, "ref: refs/heads/main<tab>HEAD".
+  refs=$(grant_git "$client" ls-remote --symref "$url" 2>&1) \
+    || fail "$client's token could not list $client/$repo's refs: $refs"
+  symref=$(awk -F'\t' '$1 ~ /^ref: / && $2 == "HEAD" { sub(/^ref: /, "", $1); print $1 }' <<<"$refs")
+  main=$(awk -F'\t' '$1 !~ /^ref: / && $2 == "refs/heads/main" { print $1 }' <<<"$refs")
+  head=$(awk -F'\t' '$1 !~ /^ref: / && $2 == "HEAD" { print $1 }' <<<"$refs")
+  others=$(awk -F'\t' '$1 !~ /^ref: / && $2 != "HEAD" && $2 != "refs/heads/main" { print $2 }' <<<"$refs" | xargs)
+  [ "$main" = "$sha" ] || fail "$client/$repo main is '${main:-missing}', not the pinned $sha"
+  [ "$symref" = refs/heads/main ] && [ "$head" = "$sha" ] \
+    || fail "$client/$repo HEAD is '${head:-missing}' (${symref:-no branch}), not main at the pinned $sha"
+  [ -z "$others" ] || fail "$client/$repo has refs besides main: $others"
+  say "$client/$repo HEAD is main, the pinned $sha of $upstream, its only ref"
+
+  # The commit itself, fetched and so hashed by git, with its license.
+  work=$(mktemp -d)
+  # shellcheck disable=SC2064 # removed on any exit, including a fail
+  trap "rm -rf '$work'" EXIT
+  out=$(grant_git "$client" clone --quiet --depth 1 "$url" "$work/$repo" 2>&1) \
+    || fail "$client's token could not clone $client/$repo: $out"
+  [ "$(git -C "$work/$repo" rev-parse HEAD)" = "$sha" ] \
+    || fail "$client/$repo cloned at $(git -C "$work/$repo" rev-parse HEAD), not $sha"
+  file=$(cd "$work/$repo" && ls -d LICENSE* 2>/dev/null | head -n1)
+  [ -n "$file" ] || fail "$client/$repo has no LICENSE file at its top level"
+  case $license in
+    Apache-2.0) grep -q 'Apache License' "$work/$repo/$file" ;;
+    MIT) grep -q 'Permission is hereby granted, free of charge' "$work/$repo/$file" ;;
+    *) fail "no way to recognise the $license license" ;;
+  esac || fail "$client/$repo's $file is not the $license license"
+  say "$client/$repo carries its own $license license, unmodified, in $file: $(git -C "$work/$repo" log --oneline -1)"
+}
+
 # line_at DIR FILE LINE PATTERN
 # Succeeds if line LINE of DIR/FILE matches the extended regex PATTERN, and
 # prints it as FILE:LINE; fails the check otherwise. Pins a planted problem to

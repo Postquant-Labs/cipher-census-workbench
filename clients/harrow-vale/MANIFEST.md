@@ -30,3 +30,7 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 H01, H03 and H05 (and STARTTLS on `hv-mail01`) may be outside what the product detects today. They stay planted (ADR-0004).
 
 `hv-mail01`'s STARTTLS certificate has an RSA-2048 key. That is not a planted problem of its own: TLS 1.2's DHE cipher suites, through which H05 shows, all authenticate with RSA. A sweep may still report it.
+
+## Unplanted codebase
+
+The login for Harrow & Vale's customer portal is [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider) (Node, MIT), on the forge as `harrow-vale/node-oidc-provider`, unmodified, at commit `48924b4be24cc0b9abb2ee2a6f8fde0167b9335b` (`clients/unplanted-codebases`). Nothing is planted in it: its findings are real (RS*, ES256, EdDSA and ECDH-ES; its ML-DSA code is a post-quantum negative control), and are not listed here. It is swept through the same repository token, and does not change between stages. Its self-check, `checks/harrow-vale/unplanted-node-oidc-provider.sh`, proves with that token that the forge's `HEAD` is `main` at the pinned commit, its only ref, with the project's MIT license; `grant-repo-token.sh` clones it with `dispatch` and `portal` and lists only those three.

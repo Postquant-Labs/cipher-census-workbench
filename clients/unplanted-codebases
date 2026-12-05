@@ -1,0 +1,10 @@
+# The unplanted codebases: real open-source projects, each owned by one
+# fictional client, on the forge as <client>/<repo>, unmodified, at the commit
+# pinned here. Nothing of them is committed to this repository:
+# scripts/fetch clones each into .tools/unplanted/ (git-ignored), forge-seed
+# pushes it from there, and the self-checks compare the forge with this file,
+# which is the only place the pins are kept.
+#
+# client      repo                upstream                                         sha                                       license
+tidewell      dex                 https://github.com/dexidp/dex.git                5bd1b03ab2efb3ec20607df2b0541d7344ec86fe  Apache-2.0
+harrow-vale   node-oidc-provider  https://github.com/panva/node-oidc-provider.git  48924b4be24cc0b9abb2ee2a6f8fde0167b9335b  MIT

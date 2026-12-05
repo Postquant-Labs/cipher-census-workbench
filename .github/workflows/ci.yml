@@ -32,6 +32,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make up
+      # make up cloned the unplanted codebases; fetching again clones nothing.
+      - name: Fetching the unplanted codebases again is a no-op
+        run: |
+          scripts/fetch unplanted 2> "$RUNNER_TEMP/fetch.err"
+          cat "$RUNNER_TEMP/fetch.err"
+          if grep -q cloning "$RUNNER_TEMP/fetch.err"; then
+            echo "fetching again cloned an unplanted codebase"; exit 1
+          fi
       # Seeding the forge twice must give the same result.
       - name: Seed again and compare the forge's state
         run: |

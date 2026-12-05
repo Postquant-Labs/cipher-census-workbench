@@ -35,6 +35,10 @@ The service account's `get`/`list` covers Secrets in every namespace, because T0
 
 `pq.tidewell.test`'s certificate has an ECDSA P-256 key, signed by Tidewell's CA. T10 is about its key exchange; a sweep may still report the certificate.
 
+## Unplanted codebase
+
+Tidewell's SSO, in front of its cluster, is [dexidp/dex](https://github.com/dexidp/dex) (Go, Apache-2.0), on the forge as `tidewell/dex`, unmodified, at commit `5bd1b03ab2efb3ec20607df2b0541d7344ec86fe` (`clients/unplanted-codebases`). Nothing is planted in it: its findings are real (RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, go-jose in `go.mod`), and are not listed here. It is swept through the same repository token, and does not change between stages.
+
 ## Self-checks
 
 In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's kubeconfig where they read the cluster:
@@ -46,8 +50,9 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
 
 Through the repository token, on the codebases as cloned from the forge at the head the stage says (`codebase-heads`):
-- the grant: `grant-repo-token.sh` (clones `booking-api` and `notify-svc`, lists only those, refused a push)
+- the grant: `grant-repo-token.sh` (clones `booking-api`, `notify-svc` and `dex`, lists only those, refused a push)
 - T01: `booking-api/src/auth/tokens.js` signs with RS256; its token lifetime is `24h`, then `1h`, each at the same line
 - T02: `notify-svc/internal/webhook/seal.go`, `Seal`: ECDH P-256, then X25519 + ML-KEM-768 at the same place
 - T07: `booking-api/config/dev-jwt.pem` is the committed RSA-2048 key, then gone from the head
 - T08: go-jose in `notify-svc/go.mod`
+- the unplanted codebase: `unplanted-dex.sh` (`tidewell/dex`'s `HEAD` is `main` at the pinned commit, its only ref, with dex's Apache-2.0 license)

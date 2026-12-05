@@ -15,6 +15,11 @@
 #   stage's commits pushed on top of it) is kept; any other `main` is reset to
 #   the baseline. Any other branch or tag (say, one a self-check pushed when
 #   it should have been refused) is removed.
+# - a private repository <repo> per unplanted codebase the client owns
+#   (clients/unplanted-codebases): a real open-source project, pushed as it is
+#   from the clone scripts/fetch made of it (/workbench/unplanted, mounted
+#   read-only), so its `main` is the pinned commit itself, with its own
+#   history and license. Any other branch or tag is removed (push_unplanted).
 # - one repository token, larkspur-sweep, issued by <client>-owner with
 #   read-only scopes, handed to the sweeper as /workbench/repo-tokens/<client>.
 #   An existing token is kept while it still matches; otherwise it is replaced.
@@ -38,6 +43,9 @@ shopt -s inherit_errexit
 FORGE=http://localhost:3000
 API=$FORGE/api/v1
 CLIENTS=/workbench/clients
+# The unplanted codebases' pins, and scripts/fetch's clones of them.
+UNPLANTED_PINS=$CLIENTS/unplanted-codebases
+UNPLANTED=/workbench/unplanted
 TOKENS=/workbench/repo-tokens
 # Passwords of the forge's own accounts: generated on first use and kept with
 # the forge's data, never leaving the container.
@@ -207,6 +215,39 @@ push_codebase() {
   fi
 }
 
+# unplanted_codebases CLIENT: prints "REPO SHA" for each unplanted codebase
+# CLIENT owns, one per line.
+unplanted_codebases() {
+  awk -v c="$1" '$1 == c { print $2, $4 }' "$UNPLANTED_PINS"
+}
+
+# push_unplanted ORG REPO SHA: makes ORG/REPO's only branch `main`, at SHA,
+# pushed from scripts/fetch's clone; removes any other branch or tag. The
+# commit and its history are the upstream project's own, unmodified, so
+# SHA is the same on every machine. Forced: `main` is the pin, whatever was
+# there before.
+push_unplanted() {
+  local org=$1 repo=$2 sha=$3 src=$UNPLANTED/$1/$2.git
+  (
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    # The clone belongs to the presenter's user, not root.
+    git=(git -c safe.directory='*' -C "$src")
+    "${git[@]}" cat-file -e "$sha^{commit}" 2>/dev/null \
+      || die "no clone of $org/$repo at $sha in .tools/unplanted; run scripts/fetch unplanted (make up and make seed do)"
+    url=$FORGE/$org/$repo.git
+    auth=(-c "http.extraHeader=Authorization: $(basic_auth "$ADMIN")")
+    refs=$("${git[@]}" "${auth[@]}" ls-remote "$url") || die "could not list $org/$repo's refs"
+    # Every ref but main is deleted; peeled tags (^{}) are not refs.
+    spec=("+$sha:refs/heads/main")
+    while read -r _ ref; do
+      case $ref in refs/heads/main|*'^{}') ;; refs/*) spec+=(":$ref") ;; esac
+    done <<<"$refs"
+    "${git[@]}" "${auth[@]}" push --quiet "$url" "${spec[@]}" >&2
+  )
+  wait_for_branch "$org/$repo" main "$sha"
+  log "$org/$repo main is the pinned upstream commit $sha"
+}
+
 # stage_codebase CLIENT REPO STAGE NAME: brings CLIENT/REPO's `main` to STAGE.
 # STAGE's head is rebuilt here from scratch: the baseline, then, for each of
 # the client's stages up to and including STAGE in order, that stage's
@@ -365,7 +406,7 @@ state() {
 }
 
 main() {
-  local dir client owner name repo_dir
+  local dir client owner name repo_dir repo sha unplanted
   case ${1-} in
     --state) state; return ;;
     --stage) [ $# -eq 3 ] || die "usage: forge-seed --stage CLIENT STAGE"
@@ -375,18 +416,25 @@ main() {
     *) die "usage: forge-seed [--state | --stage CLIENT STAGE | --empty]" ;;
   esac
   ensure_admin
-  for dir in "$CLIENTS"/*/codebases; do
-    [ -d "$dir" ] || continue
-    client=$(basename "$(dirname "$dir")")
+  for dir in "$CLIENTS"/*/; do
+    client=$(basename "$dir")
+    unplanted=$(unplanted_codebases "$client")
+    [ -d "$dir/codebases" ] || [ -n "$unplanted" ] || continue
     owner=$client-owner
     name=$(client_name "$client")
     ensure_owner "$client" "$owner" "$name"
     ensure_org "$client" "$owner" "$name"
-    for repo_dir in "$dir"/*/; do
+    for repo_dir in "$dir"/codebases/*/; do
+      [ -d "$repo_dir" ] || continue
       repo=$(basename "$repo_dir")
       ensure_repo "$client" "$repo"
       push_codebase "$client" "$repo" "$repo_dir" "$name"
     done
+    while read -r repo sha; do
+      [ -n "$repo" ] || continue
+      ensure_repo "$client" "$repo"
+      push_unplanted "$client" "$repo" "$sha"
+    done <<<"$unplanted"
     ensure_token "$client" "$owner"
   done
   state

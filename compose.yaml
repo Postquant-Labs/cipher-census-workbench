@@ -19,6 +19,9 @@
 #   organization per client, and is seeded by `make up` (forge/forge-seed).
 #   Each client's read-only repository token reaches the sweeper through the
 #   repo-tokens volume, mounted read-only at /workbench/repo-tokens/<client>.
+#   The unplanted codebases (clients/unplanted-codebases) are pushed from
+#   scripts/fetch's clones, mounted read-only into the forge; their pins are
+#   mounted read-only into the sweeper, for their self-checks.
 # - Each client's current stage is recorded in the stages volume, one file per
 #   client (/workbench/stages/<client>; none means baseline). Only stage-store
 #   writes it (`make stage`, `make reset`: scripts/stage). The sweeper and
@@ -55,6 +58,9 @@ services:
       - repo-tokens:/workbench/repo-tokens:ro
       - stages:/workbench/stages:ro
       - kubeconfigs:/workbench/kubeconfigs:ro
+      # The unplanted codebases' pins, which their self-checks compare the
+      # forge with.
+      - ./clients/unplanted-codebases:/workbench/unplanted-codebases:ro
     depends_on:
       qf-web01:
         condition: service_healthy
@@ -116,6 +122,9 @@ services:
     volumes:
       # The codebases forge-seed pushes, and its output for the sweeper.
       - ./clients:/workbench/clients:ro
+      # The unplanted codebases, as scripts/fetch cloned them at their pins
+      # (clients/unplanted-codebases); `make up` fetches them first.
+      - ./.tools/unplanted:/workbench/unplanted:ro
       - repo-tokens:/workbench/repo-tokens
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck"] # the API answers

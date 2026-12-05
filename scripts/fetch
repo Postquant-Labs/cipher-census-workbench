@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# fetch: downloads the pinned third-party files the cluster needs into .tools/
+# fetch: downloads the pinned third-party files the workbench needs into .tools/
 # (git-ignored), checks each against its pinned SHA-256, and prints its path.
 # A file already there with the right checksum is not downloaded again.
 #
 #   scripts/fetch kind              the kind binary for this machine
 #   scripts/fetch ingress-nginx     ingress-nginx's manifest for kind
 #   scripts/fetch cert-manager      cert-manager's manifest
+#   scripts/fetch unplanted         the unplanted codebases (below)
 #
 # Nothing is installed outside the repository: kind runs from .tools/, and
 # kubectl runs inside the cluster's node (scripts/cluster) and in the sweeper.
+#
+# The unplanted codebases are real open-source projects, pinned by commit in
+# clients/unplanted-codebases. Each is cloned, with its history up to the
+# pinned commit and nothing else, into a bare repository,
+# .tools/unplanted/<client>/<repo>.git, whose only ref, `main`, is that commit
+# (git, run in the forge's base image, checks every object it receives against
+# its hash). forge-seed pushes it
+# from there, unmodified, as <client>/<repo>; nothing of it is committed to
+# this repository. A clone already at its pin is not fetched again.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -43,7 +53,7 @@ pinned() {
     cert-manager)
       echo "https://github.com/cert-manager/cert-manager/releases/download/$CERT_MANAGER_VERSION/cert-manager.yaml c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74 cert-manager-$CERT_MANAGER_VERSION.yaml"
       ;;
-    *) die "usage: scripts/fetch kind|ingress-nginx|cert-manager" ;;
+    *) die "usage: scripts/fetch kind|ingress-nginx|cert-manager|unplanted" ;;
   esac
 }
 
@@ -51,7 +61,53 @@ sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'
 }
 
-[ $# -eq 1 ] || die "usage: scripts/fetch kind|ingress-nginx|cert-manager"
+# unplanted_git GIT-ARGS...: runs git in .tools/unplanted/, inside the
+# forge's base image (forge/Dockerfile's FROM), which has git, so git need not
+# be installed here. It runs as this user, so what it writes is this user's,
+# and with no git configuration (URL rewrites, hooks) but its own.
+unplanted_git() {
+  local image
+  image=$(sed -n 's/^FROM \([^ ]*\).*/\1/p' "$root/forge/Dockerfile" | head -n1)
+  [ -n "$image" ] || die "no FROM line in forge/Dockerfile"
+  docker run --rm --user "$(id -u):$(id -g)" -v "$tools/unplanted:/unplanted" \
+    -w /unplanted -e HOME=/tmp -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null \
+    -e GIT_TERMINAL_PROMPT=0 --entrypoint git "$image" "$@"
+}
+
+# fetch_unplanted: clones each unplanted codebase not already at its pin, and
+# prints .tools/unplanted/.
+fetch_unplanted() {
+  local client repo upstream sha license dir
+  mkdir -p "$tools/unplanted"
+  while read -r client repo upstream sha license; do
+    case $client in ''|'#'*) continue ;; esac
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] \
+      || die "clients/unplanted-codebases: $client/$repo's pin '$sha' is not a commit SHA"
+    dir=$client/$repo.git
+    # Already cloned: its only ref is main, at the pin.
+    if [ -d "$tools/unplanted/$dir" ] && [ "$(unplanted_git -C "$dir" for-each-ref \
+        --format='%(refname) %(objectname)' 2>/dev/null)" = "refs/heads/main $sha" ]; then
+      continue
+    fi
+    echo "scripts/fetch: cloning $upstream at $sha ($license)" >&2
+    rm -rf "$tools/unplanted/$dir.part"
+    mkdir -p "$tools/unplanted/$client"
+    unplanted_git init --quiet --bare --initial-branch=main "$dir.part"
+    unplanted_git -C "$dir.part" fetch --quiet --no-tags "$upstream" "$sha:refs/heads/main" \
+      || { rm -rf "$tools/unplanted/$dir.part"; die "could not fetch $sha from $upstream"; }
+    [ "$(unplanted_git -C "$dir.part" rev-parse refs/heads/main)" = "$sha" ] \
+      || { rm -rf "$tools/unplanted/$dir.part"; die "$upstream: main is not $sha after fetching it"; }
+    rm -rf "${tools:?}/unplanted/$dir"
+    mv "$tools/unplanted/$dir.part" "$tools/unplanted/$dir"
+  done <"$root/clients/unplanted-codebases"
+  echo "$tools/unplanted"
+}
+
+[ $# -eq 1 ] || die "usage: scripts/fetch kind|ingress-nginx|cert-manager|unplanted"
+if [ "$1" = unplanted ]; then
+  fetch_unplanted
+  exit
+fi
 read -r url sum file < <(pinned "$1")
 path=$tools/$file
 if [ ! -f "$path" ] || [ "$(sha256 "$path")" != "$sum" ]; then

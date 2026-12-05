@@ -26,7 +26,9 @@ random port, which nothing on the workbench uses.
 Tidewell's cluster needs `kind` and `kubectl`, and neither is installed:
 `make up` downloads kind, at a pinned version, checked against its pinned
 SHA-256, into `.tools/` in the repository (git-ignored; `scripts/fetch`), as
-it does ingress-nginx's and cert-manager's manifests. kubectl runs inside the
+it does ingress-nginx's and cert-manager's manifests, and clones the
+unplanted codebases there at their pinned commits (see "Unplanted
+codebases"); none is downloaded again once it is there. kubectl runs inside the
 cluster's node, as its admin, and in the sweeper, with the grant. You do not
 need kubectl to run the workbench; to look around as the admin with your own,
 use the kubeconfig kind writes to `.cluster/<project>-tidewell.kubeconfig`.
@@ -43,7 +45,8 @@ make seed    # seed the forge again (idempotent; `make up` does it)
 make forge-state   # print the forge's users, orgs, repos, refs and tokens
 make down    # remove containers, networks, volumes and the cluster; fails if
              # any are left
-make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test
+make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
+             # and proof no unplanted codebase is committed here
 make logs    # container logs, and the cluster's pods and events
 make help    # list targets
 ```
@@ -63,12 +66,13 @@ example in another git worktree). Tidewell's kind cluster is named after it,
 `<name>-tidewell`.
 
 CI (`.github/workflows/ci.yml`) runs `make lint` and `make up && make check`
-on every pull request and push to `main`, walks Harrow & Vale and then
-Tidewell through their stages with `make check` at each (bringing the
-workbench up again at `mid-migration`, to prove the stage survives
-`make up`), checks that going back is refused, and that `make reset`
-restores baseline and leaves the forge as it was first seeded, then runs
-`make down`.
+on every pull request and push to `main`, checks that fetching the
+unplanted codebases again clones nothing and that seeding again changes
+nothing, walks Harrow & Vale and then Tidewell through their stages with
+`make check` at each (bringing the workbench up again at `mid-migration`, to
+prove the stage survives `make up`), checks that going back is refused, and
+that `make reset` restores baseline and leaves the forge as it was first
+seeded, then runs `make down`.
 
 ### Stages
 
@@ -123,12 +127,13 @@ is reachable, serves that key, and is named in and reached by no grant.
 | Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
 | Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07 |
 | Tidewell Scheduling | `tidewell/notify-svc` (Go), staged | T02, T08 |
+| Tidewell Scheduling | `tidewell/dex` (Go), [dexidp/dex](https://github.com/dexidp/dex), unplanted | none: real findings |
+| Harrow & Vale Logistics | `harrow-vale/node-oidc-provider` (Node), [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider), unplanted | none: real findings |
 
 The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
 provider's, and holds every client's codebases.
 
-The unplanted codebases are not built yet; `docs/design.md` describes what
-is planned. Tidewell's booking-api and notify-svc are on the forge, where
+Tidewell's booking-api and notify-svc are on the forge, where
 their planted problems are; in the cluster, placeholders answer in their
 place (notify-svc's holding the `notify-mtls` Secret, T06), since the
 cluster's planted problems are in the ingress and its Secrets.
@@ -218,6 +223,7 @@ checks/<client>/codebase-heads each staged codebase's head SHA at each stage
 clients/<client>/MANIFEST.md   the planted-problem manifest
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
+clients/unplanted-codebases    the unplanted codebases' pins, one per line
 clients/<client>/codebase-stages/<repo>/<stage>/  that stage's commits to it, as patches
 clients/<client>/stage-apply   the client's stage hook (Harrow & Vale's pushes stage commits)
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
@@ -225,7 +231,9 @@ clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
 clients/tidewell/cluster/      Tidewell's kind cluster: its kind config, base/ objects and stages/
 scripts/cluster                brings Tidewell's cluster up and down (make up, make down)
-scripts/fetch                  downloads pinned kind and manifests into .tools/, checksummed
+scripts/fetch                  downloads pinned kind and manifests into .tools/, checksummed,
+                               and clones the unplanted codebases at their pins
+scripts/not-vendored           proves no unplanted codebase is committed here (make lint)
 scripts/stage                  moves clients between stages (make stage, make reset)
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 ```
@@ -295,8 +303,46 @@ the file. `make lint` fails on any key, certificate or keystore file outside
 `throwaway-keys/` that is not such a link, because gitleaks cannot see into a
 binary keystore.
 
-Unplanted codebases (real upstream projects at pinned SHAs) are not squashed
-into a baseline commit like this; they need pushing at their own SHAs.
+### Unplanted codebases
+
+An unplanted codebase is a real open-source project that a fictional client
+owns, on the forge unmodified, so its findings are real and nobody staged
+them. Each is pinned to a commit in `clients/unplanted-codebases`, the only
+place the pins are kept, and nothing of it is committed to this repository:
+
+| Client | On the forge | Upstream | Pinned commit | License |
+|---|---|---|---|---|
+| Tidewell Scheduling (its SSO) | `tidewell/dex` | [dexidp/dex](https://github.com/dexidp/dex) | `5bd1b03ab2efb3ec20607df2b0541d7344ec86fe` | Apache-2.0 |
+| Harrow & Vale Logistics (its customer portal's login) | `harrow-vale/node-oidc-provider` | [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider) | `48924b4be24cc0b9abb2ee2a6f8fde0167b9335b` | MIT |
+
+- `scripts/fetch unplanted` (run by `make up`, `make seed` and `make lint`)
+  clones each, with its history up to the pin and nothing else, into a bare
+  repository at `.tools/unplanted/<client>/<repo>.git` (git-ignored), whose
+  only ref, `main`, is the pinned commit. git runs in the forge's base image,
+  so it need not be installed. A clone already at its pin is not fetched
+  again, so re-running it changes nothing and uses no network.
+- `forge-seed` pushes each from there, as it is, to `<client>/<repo>`: `main`
+  is the pinned commit itself, with the project's own history and license,
+  and any other branch or tag is removed. They are not squashed into a
+  baseline commit like the clients' own codebases, do not change between
+  stages, and come back with the rest on `make reset`.
+- `checks/<client>/unplanted-<repo>.sh` proves, with only the client's
+  repository token, that the forge's `HEAD` is `main` at the pinned commit,
+  its only ref, and that the commit carries the project's license
+  (`prove_unplanted_codebase` in `checks/lib.sh`, reading the pins mounted
+  read-only at `/workbench/unplanted-codebases`). The client's
+  `grant-repo-token.sh` lists the codebase among the client's repositories.
+- `scripts/not-vendored` (`make lint`) proves none is committed here: no
+  pinned commit is in this repository, and no file in its history or index is
+  byte for byte a file from a project's history, renamed or not (with a
+  self-test that a committed copy is caught).
+
+To add one, add its line to `clients/unplanted-codebases`, add
+`checks/<client>/unplanted-<repo>.sh` calling
+`prove_unplanted_codebase <client> <repo>` (teach it the project's license
+if it is neither Apache-2.0 nor MIT), add `<repo>` to the client's
+`grant-repo-token.sh`, credit the project below, and mention it in the
+client's manifest.
 
 ### A codebase that changes between stages
 
@@ -434,3 +480,15 @@ still reported.
 
 The workbench is MIT licensed (see [`LICENSE`](LICENSE)). The cipher-census
 product is licensed separately and is not included.
+
+### Credits
+
+The unplanted codebases are other people's work, used unmodified and under
+their own licenses. They are not vendored: nothing of them is in this
+repository, which only names the commit to fetch.
+
+- [dex](https://github.com/dexidp/dex), by the Dex authors, Apache License 2.0
+  ([`LICENSE`](https://github.com/dexidp/dex/blob/5bd1b03ab2efb3ec20607df2b0541d7344ec86fe/LICENSE)).
+- [node-oidc-provider](https://github.com/panva/node-oidc-provider), by Filip
+  Skokan, MIT License
+  ([`LICENSE.md`](https://github.com/panva/node-oidc-provider/blob/48924b4be24cc0b9abb2ee2a6f8fde0167b9335b/LICENSE.md)).
