@@ -1,0 +1,4 @@
+#!/bin/sh
+# The forge is healthy when Forgejo's API answers its health endpoint.
+set -eu
+curl -fsS -o /dev/null http://localhost:3000/api/healthz

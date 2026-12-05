@@ -9,13 +9,20 @@ PROJECT_FILTER := --filter label=com.docker.compose.project=$(PROJECT)
 # Self-checks to run: manifest IDs or prefixes, e.g. `make check ONLY="Q02 Q03"`.
 ONLY ?=
 
-.PHONY: help up down check lint ps logs
+.PHONY: help up seed forge-state down check lint ps logs
 
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
 
-up: ## Build and start the workbench; returns once every host is healthy
+up: ## Build and start the workbench and seed the forge; returns once every host is healthy
 	$(COMPOSE) up --detach --build --wait
+	$(MAKE) --no-print-directory seed
+
+seed: ## Seed the forge with the clients' codebases and tokens (idempotent; `make up` runs it)
+	$(COMPOSE) exec -T forge forge-seed
+
+forge-state: ## Print the forge's users, organizations, repositories, refs and tokens
+	@$(COMPOSE) exec -T forge forge-seed --state
 
 down: ## Stop the workbench and remove its containers, networks and volumes
 	$(COMPOSE) down --volumes --remove-orphans

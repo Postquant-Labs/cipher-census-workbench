@@ -29,8 +29,12 @@ One named point in a fictional client's migration (such as baseline, mid-migrati
 _Avoid_: Version, scenario, era
 
 **Self-check**:
-A script that proves one planted problem is present using ordinary tools (`openssl`, `ssh`, `ssh-keyscan`, `keytool`, `kubectl`), never the product; run from the sweeper by `make check`. For a problem with an access grant, a self-check also proves that the corrected grant is in place and restricted.
+A script that proves one planted problem is present using ordinary tools (`openssl`, `ssh`, `git`, `curl`, `ssh-keyscan`, `keytool`, `kubectl`), never the product; run from the sweeper by `make check`. For a problem with an access grant, a self-check also proves that the corrected grant is in place and restricted.
 _Avoid_: Test, expected result
+
+**Forge**:
+The Forgejo instance on the workbench's network that holds the fictional clients' codebases, one organization per client, which the sweeper reads through each client's repository token.
+_Avoid_: Git server, GitHub
 
 **Unplanted codebase**:
 A pinned copy of a real open-source project in the workbench, whose findings nobody staged.

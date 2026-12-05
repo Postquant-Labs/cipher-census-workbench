@@ -1,0 +1,17 @@
+[project]
+name = "quillfeather-shop"
+version = "1.4.2"
+description = "Quillfeather Florist's online shop"
+requires-python = ">=3.10"
+dependencies = [
+    "cryptography>=41",
+    "flask>=3.0",
+    "paramiko>=3.4",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

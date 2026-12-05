@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# forge-seed: brings the forge to the state this repository describes. Runs
+# inside the forge container once it is healthy (`make up` runs it), any number
+# of times: a run against an already seeded forge changes nothing.
+#
+# For every fictional client with codebases at clients/<client>/codebases/<repo>/
+# it makes sure there are:
+# - a user <client>-owner, the client's own account on the forge, owning
+# - a private organization <client>, holding
+# - a private repository <repo> per codebase directory. Its `main` is a single
+#   commit of that directory, made with a fixed author, committer and date, so
+#   its SHA is the same on every run and every machine. The push is forced and
+#   prunes, so any other branch or tag (say, one a self-check pushed when it
+#   should have been refused) is removed.
+# - one repository token, larkspur-sweep, issued by <client>-owner with
+#   read-only scopes, handed to the sweeper as /workbench/repo-tokens/<client>.
+#   An existing token is kept while it still matches; otherwise it is replaced.
+#
+# `forge-seed --state` only prints the forge's state (users, organizations,
+# repositories, branch and tag heads, tokens), so two runs can be compared.
+set -euo pipefail
+
+FORGE=http://localhost:3000
+API=$FORGE/api/v1
+CLIENTS=/workbench/clients
+TOKENS=/workbench/repo-tokens
+# Passwords of the forge's own accounts: generated on first use and kept with
+# the forge's data, never leaving the container.
+SECRETS=/data/workbench
+ADMIN=workbench-admin
+TOKEN_NAME=larkspur-sweep
+# Read-only: read (clone) the organization's repositories and list them.
+TOKEN_SCOPES='["read:organization","read:repository"]'
+# Every seeded commit's author and committer date.
+COMMIT_DATE='2026-12-04T09:00:00+00:00'
+
+log() { printf 'forge-seed: %s\n' "$*" >&2; }
+die() { log "error: $*"; exit 1; }
+
+# password USER: prints USER's password, generating it on first use.
+password() {
+  local file=$SECRETS/$1.password
+  if [ ! -s "$file" ]; then
+    (umask 077 && mkdir -p "$SECRETS" \
+      && head -c 48 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' >"$file")
+  fi
+  cat "$file"
+}
+
+# basic_auth USER: prints an HTTP Authorization header value for USER.
+basic_auth() {
+  printf 'Basic %s' "$(printf '%s:%s' "$1" "$(password "$1")" | base64 | tr -d '\n')"
+}
+
+# api USER METHOD PATH [JSON]: calls the API as USER and prints the response
+# body; dies, showing the body, on any status other than 2xx.
+api() {
+  local user=$1 method=$2 path=$3 data=${4-}
+  curl -sS --fail-with-body -X "$method" -H "Authorization: $(basic_auth "$user")" \
+    -H 'Content-Type: application/json' ${data:+--data "$data"} "$API$path" \
+    || die "$method $path as $user failed"
+}
+
+# exists USER PATH: true if GET PATH as USER is 200, false if 404.
+exists() {
+  local code
+  code=$(curl -sS -o /dev/null -w '%{http_code}' \
+    -H "Authorization: $(basic_auth "$1")" "$API$2")
+  case $code in
+    200) return 0 ;;
+    404) return 1 ;;
+    *) die "GET $2 as $1: HTTP $code" ;;
+  esac
+}
+
+# Forgejo's command line refuses to run as root.
+as_git() { su-exec git "$@"; }
+
+ensure_admin() {
+  if ! as_git forgejo admin user list --admin | awk 'NR > 1 { print $2 }' \
+      | grep -x "$ADMIN" >/dev/null; then
+    as_git forgejo admin user create --admin --username "$ADMIN" \
+      --email "$ADMIN@forge.larkspur.test" --password "$(password "$ADMIN")" \
+      --must-change-password=false >/dev/null
+    log "created site admin $ADMIN"
+  fi
+}
+
+# ensure_owner CLIENT OWNER NAME: the client's own account.
+ensure_owner() {
+  local client=$1 owner=$2 name=$3
+  exists "$ADMIN" "/users/$owner" && return
+  api "$ADMIN" POST /admin/users "$(jq -n --arg u "$owner" --arg e "it@$client.test" \
+    --arg p "$(password "$owner")" --arg n "$name" \
+    '{username: $u, email: $e, password: $p, full_name: $n, must_change_password: false}')" \
+    >/dev/null
+  log "created user $owner"
+}
+
+# ensure_org CLIENT OWNER NAME: the client's organization, owned by OWNER.
+ensure_org() {
+  local client=$1 owner=$2 name=$3
+  exists "$ADMIN" "/orgs/$client" && return
+  api "$ADMIN" POST "/admin/users/$owner/orgs" "$(jq -n --arg u "$client" --arg n "$name" \
+    '{username: $u, full_name: $n, visibility: "private"}')" >/dev/null
+  log "created organization $client"
+}
+
+# ensure_repo ORG REPO: an empty private repository, if it is not there.
+ensure_repo() {
+  local org=$1 repo=$2
+  exists "$ADMIN" "/repos/$org/$repo" && return
+  api "$ADMIN" POST "/admin/users/$org/repos" "$(jq -n --arg r "$repo" \
+    '{name: $r, private: true, default_branch: "main"}')" >/dev/null
+  log "created repository $org/$repo"
+}
+
+# push_codebase ORG REPO DIR NAME: makes ORG/REPO's only branch `main`, one
+# commit of DIR authored by NAME, and removes any other branch or tag.
+push_codebase() {
+  local org=$1 repo=$2 dir=$3 name=$4 work sha
+  work=$(mktemp -d)
+  cp -R "$dir/." "$work/"
+  sha=$(
+    cd "$work"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+      GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="it@$org.test" GIT_AUTHOR_DATE=$COMMIT_DATE \
+      GIT_COMMITTER_NAME="$name" GIT_COMMITTER_EMAIL="it@$org.test" GIT_COMMITTER_DATE=$COMMIT_DATE
+    git init --quiet --initial-branch=main
+    git add --all
+    git commit --quiet --no-verify -m "Import the $repo codebase"
+    git -c "http.extraHeader=Authorization: $(basic_auth "$ADMIN")" \
+      push --quiet --force --prune "$FORGE/$org/$repo.git" \
+      '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' >&2
+    git rev-parse HEAD
+  )
+  rm -rf "$work"
+  wait_for_branch "$org/$repo" main "$sha"
+  log "$org/$repo main is $sha"
+}
+
+# wait_for_branch ORG/REPO BRANCH SHA: the forge indexes a push in the
+# background; waits until its API reports BRANCH at SHA.
+wait_for_branch() {
+  local i
+  for i in $(seq 60); do
+    [ "$(api "$ADMIN" GET "/repos/$1/branches?limit=50" \
+        | jq -r --arg b "$2" '.[]? | select(.name == $b) | .commit.id')" = "$3" ] && return
+    sleep 0.5
+  done
+  die "the forge does not show $1 $2 at $3"
+}
+
+# ensure_token CLIENT OWNER: OWNER's only token is TOKEN_NAME with
+# TOKEN_SCOPES, and the sweeper's copy at TOKENS/CLIENT is that token.
+ensure_token() {
+  local client=$1 owner=$2 file=$TOKENS/$1 tokens current want token
+  tokens=$(api "$owner" GET "/users/$owner/tokens")
+  current=$(jq -c --arg n "$TOKEN_NAME" \
+    '.[] | select(.name == $n) | {last8: .token_last_eight, scopes: (.scopes | sort)}' <<<"$tokens")
+  want=$(jq -c --arg l "$(tail -c 8 "$file" 2>/dev/null)" --argjson s "$TOKEN_SCOPES" \
+    -n '{last8: $l, scopes: ($s | sort)}')
+  # Any other token the owner holds is not part of the grant.
+  for other in $(jq -r --arg n "$TOKEN_NAME" '.[] | select(.name != $n) | .id' <<<"$tokens"); do
+    api "$owner" DELETE "/users/$owner/tokens/$other" >/dev/null
+    log "deleted $owner's token $other"
+  done
+  if [ -s "$file" ] && [ "$current" = "$want" ]; then
+    return
+  fi
+  if [ -n "$current" ]; then
+    api "$owner" DELETE "/users/$owner/tokens/$TOKEN_NAME" >/dev/null
+  fi
+  token=$(api "$owner" POST "/users/$owner/tokens" \
+    "$(jq -n --arg n "$TOKEN_NAME" --argjson s "$TOKEN_SCOPES" '{name: $n, scopes: $s}')" \
+    | jq -r .sha1)
+  mkdir -p "$TOKENS"
+  printf '%s' "$token" >"$file.new"
+  chmod 644 "$file.new"
+  mv "$file.new" "$file"
+  log "issued $client's repository token $TOKEN_NAME ($(jq -r 'join(",")' <<<"$TOKEN_SCOPES"))"
+}
+
+# state: prints the forge's users, organizations, repositories, refs and the
+# clients' tokens, one fact per line, in a stable order.
+state() {
+  local org repo owner
+  api "$ADMIN" GET '/admin/users?limit=50' | jq -r '.[].login' | sort | sed 's/^/user /'
+  for org in $(api "$ADMIN" GET '/admin/orgs?limit=50' | jq -r '.[].username' | sort); do
+    api "$ADMIN" GET "/orgs/$org" | jq -r '"org \(.username) \(.visibility)"'
+    for repo in $(api "$ADMIN" GET "/orgs/$org/repos?limit=50" | jq -r '.[].name' | sort); do
+      api "$ADMIN" GET "/repos/$org/$repo" \
+        | jq -r '"repo \(.full_name) private=\(.private) default=\(.default_branch)"'
+      api "$ADMIN" GET "/repos/$org/$repo/branches?limit=50" \
+        | jq -r --arg r "$org/$repo" '.[]? | "ref \($r) branch \(.name) \(.commit.id)"' | sort
+      api "$ADMIN" GET "/repos/$org/$repo/tags?limit=50" \
+        | jq -r --arg r "$org/$repo" '.[]? | "ref \($r) tag \(.name) \(.commit.sha)"' | sort
+    done
+    owner=$org-owner
+    if exists "$ADMIN" "/users/$owner"; then
+      api "$owner" GET "/users/$owner/tokens" \
+        | jq -r --arg o "$owner" '.[] | "token \($o) \(.name) id=\(.id) scopes=\(.scopes | sort | join(",")) ...\(.token_last_eight)"' \
+        | sort
+    fi
+  done
+}
+
+main() {
+  local dir client owner name repo_dir
+  case ${1-} in
+    --state) state; return ;;
+    '') ;;
+    *) die "usage: forge-seed [--state]" ;;
+  esac
+  ensure_admin
+  for dir in "$CLIENTS"/*/codebases; do
+    [ -d "$dir" ] || continue
+    client=$(basename "$(dirname "$dir")")
+    owner=$client-owner
+    # The client's name, from its manifest's title.
+    name=$(sed -n '1s/^# \(.*\): planted-problem manifest$/\1/p' "$CLIENTS/$client/MANIFEST.md")
+    [ -n "$name" ] || die "no client name in clients/$client/MANIFEST.md"
+    ensure_owner "$client" "$owner" "$name"
+    ensure_org "$client" "$owner" "$name"
+    for repo_dir in "$dir"/*/; do
+      repo=$(basename "$repo_dir")
+      ensure_repo "$client" "$repo"
+      push_codebase "$client" "$repo" "$repo_dir" "$name"
+    done
+    ensure_token "$client" "$owner"
+  done
+  state
+}
+
+main "$@"

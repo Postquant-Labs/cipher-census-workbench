@@ -4,7 +4,8 @@
 FROM debian:12.8-slim
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash ca-certificates openssh-client openssl \
+ && apt-get install -y --no-install-recommends \
+      bash ca-certificates curl git jq openssh-client openssl \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workbench

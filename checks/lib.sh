@@ -62,3 +62,71 @@ grant_ssh() {
   rm -f "$key"
   return "$rc"
 }
+
+# Repository-token grants -------------------------------------------------
+#
+# The forge (forge.larkspur.test) holds each fictional client's codebases in an
+# organization named after the client. Seeding the forge (`make up`) issues
+# each client one read-only repository token and hands it to the sweeper
+# through the repo-tokens volume, mounted read-only at
+# /workbench/repo-tokens/<client> (compose.yaml).
+
+FORGE_URL=http://forge.larkspur.test:3000
+REPO_TOKENS_DIR=/workbench/repo-tokens
+
+# repo_token CLIENT
+# Prints CLIENT's repository token.
+repo_token() {
+  local file=$REPO_TOKENS_DIR/$1
+  if [ ! -s "$file" ]; then
+    echo "no repository token for $1 at $file (is the forge seeded? make up)" >&2
+    return 1
+  fi
+  cat "$file"
+}
+
+# grant_git CLIENT GIT-ARGS...
+# Runs `git GIT-ARGS...` authenticating to the forge with only CLIENT's
+# repository token (as the HTTP basic-auth password). Non-interactive: no
+# credential helpers, no prompts, no user or system git config.
+grant_git() {
+  local client=$1 token
+  shift
+  token=$(repo_token "$client") || return 1
+  GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    git -c credential.helper= \
+      -c "http.extraHeader=Authorization: Basic $(printf 'larkspur:%s' "$token" | base64 -w0)" \
+      "$@"
+}
+
+# grant_api CLIENT METHOD PATH [CURL-ARGS...]
+# Calls the forge's API at PATH (under /api/v1) with only CLIENT's repository
+# token. Prints the response body, then the HTTP status on a line of its own.
+grant_api() {
+  local client=$1 method=$2 path=$3 token
+  shift 3
+  token=$(repo_token "$client") || return 1
+  curl -sS -w '\n%{http_code}\n' -X "$method" \
+    -H "Authorization: token $token" -H 'Content-Type: application/json' \
+    "$@" "$FORGE_URL/api/v1$path"
+}
+
+# clone_codebase CLIENT REPO DIR
+# Clones REPO from CLIENT's organization on the forge into DIR, with only
+# CLIENT's repository token.
+clone_codebase() {
+  local client=$1 repo=$2 dir=$3 out
+  out=$(grant_git "$client" clone --quiet "$FORGE_URL/$client/$repo.git" "$dir" 2>&1) \
+    || fail "$client's token could not clone $client/$repo: $out"
+}
+
+# python_function FILE NAME
+# Prints the top-level Python function NAME in FILE, each line prefixed with
+# its line number, or nothing if FILE has no such function.
+python_function() {
+  awk -v name="$2" '
+    found && /^[^[:space:]#]/ { exit }
+    $0 ~ "^def " name "\\(" { found = 1 }
+    found { printf "%d: %s\n", NR, $0 }
+  ' "$1"
+}

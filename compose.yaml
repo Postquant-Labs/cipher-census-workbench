@@ -15,9 +15,17 @@
 #   mounted read-only into the sweeper at /workbench/grants/<client>/. Only the
 #   grants: the sweeper gets what a client hands over, not the manifests or the
 #   hosts' own keys.
+# - The forge holds the clients' codebases (clients/<client>/codebases/), one
+#   organization per client, and is seeded by `make up` (forge/forge-seed).
+#   Each client's read-only repository token reaches the sweeper through the
+#   repo-tokens volume, mounted read-only at /workbench/repo-tokens/<client>.
 
 networks:
   workbench:
+
+volumes:
+  # Written by forge-seed: one repository token per client.
+  repo-tokens:
 
 services:
   sweeper:
@@ -28,9 +36,46 @@ services:
     volumes:
       - ./checks:/workbench/checks:ro
       - ./clients/quillfeather/throwaway-keys/grants:/workbench/grants/quillfeather:ro
+      - repo-tokens:/workbench/repo-tokens:ro
     depends_on:
       qf-web01:
         condition: service_healthy
+      forge:
+        condition: service_healthy
+
+  # The forge (Larkspur Managed IT's) --------------------------------------
+
+  forge:
+    build:
+      context: .
+      dockerfile: forge/Dockerfile
+    hostname: forge
+    networks:
+      workbench:
+        aliases: [forge.larkspur.test]
+    environment:
+      FORGEJO__database__DB_TYPE: sqlite3
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__server__DOMAIN: forge.larkspur.test
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__ROOT_URL: http://forge.larkspur.test:3000/
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__server__START_SSH_SERVER: "false"
+      # Nothing is readable without signing in, so a self-check that reads with
+      # a token proves the token grants it. No sign-ups.
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      FORGEJO__repository__DEFAULT_BRANCH: main
+      FORGEJO__log__LEVEL: Warn
+    volumes:
+      # The codebases forge-seed pushes, and its output for the sweeper.
+      - ./clients:/workbench/clients:ro
+      - repo-tokens:/workbench/repo-tokens
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck"] # the API answers
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   # Quillfeather Florist ---------------------------------------------------
 
