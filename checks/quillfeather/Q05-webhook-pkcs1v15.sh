@@ -13,6 +13,7 @@ file=src/quillfeather_shop/webhooks.py
 
 # The provider's webhook key is RSA...
 key=$(python_function "$work/shop/$file" provider_public_key)
+[ -n "$key" ] || fail "$file has no provider_public_key()"
 grep -qE 'isinstance\(.*rsa\.RSAPublicKey\)' <<<"$key" \
   || fail "provider_public_key() in $file does not load an RSA public key"
 

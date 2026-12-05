@@ -12,9 +12,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # 1. Without a token the forge refuses, so what follows is the token's doing.
+# It must be refused for want of credentials (git, unable to prompt, cannot
+# answer the forge's 401), not for some other reason such as the forge being down.
 rc=0
-out=$(GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote "$url" 2>&1) || rc=$?
+out=$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+        git -c credential.helper= ls-remote "$url" 2>&1) || rc=$?
 [ "$rc" -ne 0 ] || fail "$repo can be read without a token"
+grep -q 'could not read Username' <<<"$out" \
+  || fail "reading $repo without a token failed, but not by asking for credentials: $out"
 say "without a token, reading $repo is refused: $(tail -n1 <<<"$out")"
 
 # 2. The token clones the codebase.

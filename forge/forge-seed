@@ -7,11 +7,13 @@
 # it makes sure there are:
 # - a user <client>-owner, the client's own account on the forge, owning
 # - a private organization <client>, holding
-# - a private repository <repo> per codebase directory. Its `main` is a single
-#   commit of that directory, made with a fixed author, committer and date, so
-#   its SHA is the same on every run and every machine. The push is forced and
-#   prunes, so any other branch or tag (say, one a self-check pushed when it
-#   should have been refused) is removed.
+# - a private repository <repo> per codebase directory, whose baseline is a
+#   single commit of that directory, made with a fixed author, committer and
+#   date, so its SHA is the same on every run and every machine. A `main`
+#   that already contains the baseline (later commits pushed on top of it, as
+#   a stage will) is kept; any other `main` is reset to the baseline. Any
+#   other branch or tag (say, one a self-check pushed when it should have been
+#   refused) is removed.
 # - one repository token, larkspur-sweep, issued by <client>-owner with
 #   read-only scopes, handed to the sweeper as /workbench/repo-tokens/<client>.
 #   An existing token is kept while it still matches; otherwise it is replaced.
@@ -19,6 +21,8 @@
 # `forge-seed --state` only prints the forge's state (users, organizations,
 # repositories, branch and tag heads, tokens), so two runs can be compared.
 set -euo pipefail
+# Let a failure inside $(...) stop the script too.
+shopt -s inherit_errexit
 
 FORGE=http://localhost:3000
 API=$FORGE/api/v1
@@ -115,13 +119,15 @@ ensure_repo() {
   log "created repository $org/$repo"
 }
 
-# push_codebase ORG REPO DIR NAME: makes ORG/REPO's only branch `main`, one
-# commit of DIR authored by NAME, and removes any other branch or tag.
+# push_codebase ORG REPO DIR NAME: makes ORG/REPO's only branch `main`, and
+# removes any other branch or tag. `main` is the baseline, one commit of DIR
+# authored by NAME, unless the forge's `main` already contains the baseline,
+# in which case it is kept.
 push_codebase() {
-  local org=$1 repo=$2 dir=$3 name=$4 work sha
+  local org=$1 repo=$2 dir=$3 name=$4 work baseline sha
   work=$(mktemp -d)
   cp -R "$dir/." "$work/"
-  sha=$(
+  baseline=$(
     cd "$work"
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
       GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="it@$org.test" GIT_AUTHOR_DATE=$COMMIT_DATE \
@@ -129,14 +135,35 @@ push_codebase() {
     git init --quiet --initial-branch=main
     git add --all
     git commit --quiet --no-verify -m "Import the $repo codebase"
-    git -c "http.extraHeader=Authorization: $(basic_auth "$ADMIN")" \
-      push --quiet --force --prune "$FORGE/$org/$repo.git" \
-      '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' >&2
     git rev-parse HEAD
+  )
+  sha=$(
+    cd "$work"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    url=$FORGE/$org/$repo.git
+    auth=(-c "http.extraHeader=Authorization: $(basic_auth "$ADMIN")")
+    rc=0
+    git "${auth[@]}" ls-remote --exit-code --heads "$url" main >/dev/null || rc=$?
+    case $rc in
+      0) # Keep a main built on the baseline, such as a later stage.
+        git "${auth[@]}" fetch --quiet "$url" main
+        if git merge-base --is-ancestor "$baseline" FETCH_HEAD; then
+          git update-ref refs/heads/main FETCH_HEAD
+        fi ;;
+      2) ;; # no main yet
+      *) die "could not list $org/$repo's branches" ;;
+    esac
+    git "${auth[@]}" push --quiet --force --prune "$url" \
+      '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' >&2
+    git rev-parse main
   )
   rm -rf "$work"
   wait_for_branch "$org/$repo" main "$sha"
-  log "$org/$repo main is $sha"
+  if [ "$sha" = "$baseline" ]; then
+    log "$org/$repo main is the baseline $baseline"
+  else
+    log "$org/$repo main is $sha, which builds on the baseline $baseline"
+  fi
 }
 
 # wait_for_branch ORG/REPO BRANCH SHA: the forge indexes a push in the
@@ -154,14 +181,15 @@ wait_for_branch() {
 # ensure_token CLIENT OWNER: OWNER's only token is TOKEN_NAME with
 # TOKEN_SCOPES, and the sweeper's copy at TOKENS/CLIENT is that token.
 ensure_token() {
-  local client=$1 owner=$2 file=$TOKENS/$1 tokens current want token
+  local client=$1 owner=$2 file=$TOKENS/$1 tokens current want token other others
   tokens=$(api "$owner" GET "/users/$owner/tokens")
   current=$(jq -c --arg n "$TOKEN_NAME" \
     '.[] | select(.name == $n) | {last8: .token_last_eight, scopes: (.scopes | sort)}' <<<"$tokens")
   want=$(jq -c --arg l "$(tail -c 8 "$file" 2>/dev/null)" --argjson s "$TOKEN_SCOPES" \
     -n '{last8: $l, scopes: ($s | sort)}')
   # Any other token the owner holds is not part of the grant.
-  for other in $(jq -r --arg n "$TOKEN_NAME" '.[] | select(.name != $n) | .id' <<<"$tokens"); do
+  others=$(jq -r --arg n "$TOKEN_NAME" '.[] | select(.name != $n) | .id' <<<"$tokens")
+  for other in $others; do
     api "$owner" DELETE "/users/$owner/tokens/$other" >/dev/null
     log "deleted $owner's token $other"
   done
@@ -184,11 +212,15 @@ ensure_token() {
 # state: prints the forge's users, organizations, repositories, refs and the
 # clients' tokens, one fact per line, in a stable order.
 state() {
-  local org repo owner
+  local org orgs repo repos owner
+  # Lists are fetched into variables first: a failure inside `for x in $(...)`
+  # would not stop the script, and would print a short state.
   api "$ADMIN" GET '/admin/users?limit=50' | jq -r '.[].login' | sort | sed 's/^/user /'
-  for org in $(api "$ADMIN" GET '/admin/orgs?limit=50' | jq -r '.[].username' | sort); do
+  orgs=$(api "$ADMIN" GET '/admin/orgs?limit=50' | jq -r '.[].username' | sort)
+  for org in $orgs; do
     api "$ADMIN" GET "/orgs/$org" | jq -r '"org \(.username) \(.visibility)"'
-    for repo in $(api "$ADMIN" GET "/orgs/$org/repos?limit=50" | jq -r '.[].name' | sort); do
+    repos=$(api "$ADMIN" GET "/orgs/$org/repos?limit=50" | jq -r '.[].name' | sort)
+    for repo in $repos; do
       api "$ADMIN" GET "/repos/$org/$repo" \
         | jq -r '"repo \(.full_name) private=\(.private) default=\(.default_branch)"'
       api "$ADMIN" GET "/repos/$org/$repo/branches?limit=50" \

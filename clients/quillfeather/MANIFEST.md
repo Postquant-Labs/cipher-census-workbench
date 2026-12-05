@@ -19,4 +19,4 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 | Q02 | nginx accepts TLS 1.0 and 1.1. | `qf-web01` `nginx.conf`; endpoint `shop.quillfeather.test` | unknown |
 | Q03 | The site certificate has an RSA-2048 key. | `qf-web01` | unknown |
 | Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job: `src/quillfeather_shop/backup.py`, `generate_backup_key()` and `upload_backup()` | unknown |
-| Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler: `src/quillfeather_shop/webhooks.py`, `verify_webhook()` | unknown |
+| Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler: `src/quillfeather_shop/webhooks.py`, `verify_webhook()` with the key from `provider_public_key()` | unknown |

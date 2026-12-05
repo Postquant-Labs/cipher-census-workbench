@@ -55,7 +55,13 @@ on every pull request and push to `main`, then `make down`.
 | Client | Host | Names on the network | Planted problems |
 |---|---|---|---|
 | Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
-| Larkspur Managed IT | `forge` (Forgejo) | `forge.larkspur.test:3000` | Q04, Q05 in `quillfeather/shop` |
+
+| Client | Codebase on the forge | Planted problems |
+|---|---|---|
+| Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05 |
+
+The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
+provider's, and holds every client's codebases.
 
 The other fictional clients (Harrow & Vale Logistics, Tidewell Scheduling) are
 not built yet; their manifests describe what is planned.
@@ -64,13 +70,14 @@ not built yet; their manifests describe what is planned.
 
 ```
 compose.yaml                   every host and the sweeper, on the `workbench` network
-Makefile                       up / down / check / lint
+Makefile                       up / seed / forge-state / down / check / lint
 sweeper/                       the sweeper image (ordinary tools only)
 shared/ssh-grant/              the forced-command SSH grant pattern, shared by hosts
 forge/                         the forge image and forge-seed, which seeds it
 checks/run.sh                  finds and runs the self-checks, inside the sweeper
 checks/lib.sh                  shared helpers for self-checks
 checks/<client>/<ID>-<slug>.sh one self-check per planted problem
+checks/<client>/grant-<slug>.sh   a check of a grant that serves several planted problems
 clients/<client>/MANIFEST.md   the planted-problem manifest
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
@@ -109,7 +116,9 @@ it makes sure there are:
 - a private repository `<client>/<repo>` whose only branch, `main`, is one
   commit of that directory with a fixed author and date, so its SHA is the
   same on every machine. The push is forced and prunes, so the repository
-  always matches the directory;
+  matches the directory. A `main` that already builds on that commit (later
+  commits pushed on top, as a stage will) is kept, so seeding again does not
+  undo a stage;
 - the client's repository-token grant: one token, `larkspur-sweep`, issued
   by `<client>-owner` with the read-only scopes `read:repository` and
   `read:organization`. It is written to the `repo-tokens` volume, which the
@@ -131,6 +140,9 @@ token's doing. To add a codebase:
    the client's repositories, and is refused a push and repository creation.
    It is named `grant-<slug>.sh`, not after a manifest ID, because the grant
    serves several planted problems (`make check ONLY=grant`).
+
+Unplanted codebases (real upstream projects at pinned SHAs) are not squashed
+into a baseline commit like this; they need pushing at their own SHAs.
 
 ### Adding an SSH access grant to a host
 

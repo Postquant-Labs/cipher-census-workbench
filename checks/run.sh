@@ -3,7 +3,8 @@
 #
 # Self-checks live at checks/<client>/<manifest-id>-<slug>.sh, one per planted
 # problem (plus, for a problem with an access grant, one proving the corrected
-# grant is in place). Pass manifest IDs or prefixes (e.g. Q02 H03) to run only those.
+# grant is in place). A grant that serves several planted problems, such as a
+# repository token, has its own check at checks/<client>/grant-<slug>.sh. Pass manifest IDs or prefixes (e.g. Q02 H03) to run only those.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
