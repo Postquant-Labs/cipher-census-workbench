@@ -1,0 +1,4 @@
+# A stage's commits are git format-patch files applied byte for byte by
+# forge-seed; never convert their line endings (their blank context lines are a
+# single space, which `git diff --check` would otherwise flag).
+clients/*/codebase-stages/**/*.patch -text -whitespace

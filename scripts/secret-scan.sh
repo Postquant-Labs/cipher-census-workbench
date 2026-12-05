@@ -52,6 +52,34 @@ elif [ "$rc" -ne 0 ]; then
 fi
 echo "ok: a key inside throwaway-keys/ is allowed"
 
+echo "== key and keystore files: only under throwaway-keys/"
+# gitleaks reads text: it cannot see a key in a binary keystore (PKCS#12,
+# JKS). So every committed file named like a key, certificate or keystore must
+# be under a throwaway-keys/ directory, or be a symbolic link to one there (a
+# codebase that must hold a key at a path of its own, such as Harrow & Vale's
+# portal/certs/client-auth.pfx, links to it; forge-seed commits the file).
+key_files='\.(pfx|p12|jks|keystore|key|pem|crt)$'
+misplaced=""
+while IFS=$'\t' read -r meta path; do
+  [[ $path =~ $key_files ]] || continue
+  [[ $path =~ (^|/)throwaway-keys/ ]] && continue
+  if [ "${meta%% *}" = 120000 ]; then
+    link=$(readlink "$root/$path")
+    # The link's target directory, resolved; empty if it does not exist.
+    target=$(cd "$root/$(dirname "$path")" && cd -P "$(dirname "$link")" 2>/dev/null && pwd || true)
+    if [ -n "$target" ] && [ -f "$target/$(basename "$link")" ] \
+        && [[ ${target#"$(cd -P "$root" && pwd)"}/ =~ /throwaway-keys/ ]]; then
+      continue
+    fi
+  fi
+  misplaced="$misplaced $path"
+done < <(git -C "$root" ls-files --stage)
+if [ -n "$misplaced" ]; then
+  echo "FAIL: key or keystore files outside throwaway-keys/:$misplaced" >&2
+  exit 1
+fi
+echo "ok: every key, certificate and keystore file is under throwaway-keys/"
+
 echo "== working tree"
 gitleaks_in "$root" dir
 

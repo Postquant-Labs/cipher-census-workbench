@@ -33,6 +33,10 @@ jobs:
       # Walk Harrow & Vale through its stages, checking each.
       - name: Stage harrow-vale to mid-migration and check
         run: make stage CLIENT=harrow-vale STAGE=mid-migration && make check
+      # Bringing the workbench up again (and so seeding the forge again) keeps
+      # the stage, and the commits it pushed.
+      - name: Bring up again at mid-migration and check
+        run: make up && make check
       - name: Stage harrow-vale to migrated and check
         run: make stage CLIENT=harrow-vale STAGE=migrated && make check
       - name: Going back is refused, naming make reset
@@ -42,8 +46,13 @@ jobs:
           fi
           cat "$RUNNER_TEMP/back.err"
           grep -q 'make reset' "$RUNNER_TEMP/back.err"
+      # make reset empties the forge and seeds it again: it is as first seeded
+      # (the self-checks also prove no later stage's commit is left on it).
       - name: Reset to baseline and check
-        run: make reset && make stage && make check
+        run: |
+          make reset && make stage && make check
+          make --no-print-directory forge-state > "$RUNNER_TEMP/forge-reset"
+          diff -u "$RUNNER_TEMP/forge-before" "$RUNNER_TEMP/forge-reset"
       - name: Show logs on failure
         if: failure()
         run: make logs

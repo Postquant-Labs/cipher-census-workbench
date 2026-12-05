@@ -223,6 +223,124 @@ clone_codebase() {
     || fail "$client's token could not clone $client/$repo: $out"
 }
 
+# prove_repo_token_grant CLIENT REPO...
+# Proves CLIENT's repository token is in place and read-only: the forge
+# refuses a read without it; it clones each REPO and lists exactly REPO... as
+# CLIENT's repositories; it is refused a push and the creation of a
+# repository. The REPOs are names within CLIENT's organization.
+prove_repo_token_grant() {
+  local client=$1 first=$2 url work rc out resp status names want heads branch path
+  shift
+  want=$(printf '%s\n' "$@" | sed "s|^|$client/|" | sort | xargs)
+  url=$FORGE_URL/$client/$first.git
+  work=$(mktemp -d)
+  # shellcheck disable=SC2064 # removed on any exit, including a fail
+  trap "rm -rf '$work'" EXIT
+
+  # 1. Without a token the forge refuses, so what follows is the token's doing.
+  # It must be refused for want of credentials (git, unable to prompt, cannot
+  # answer the forge's 401), not for some other reason such as the forge being down.
+  rc=0
+  out=$(GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+          git -c credential.helper= ls-remote "$url" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "$client/$first can be read without a token"
+  grep -q 'could not read Username' <<<"$out" \
+    || fail "reading $client/$first without a token failed, but not by asking for credentials: $out"
+  say "without a token, reading $client/$first is refused: $(tail -n1 <<<"$out")"
+
+  # 2. The token clones each codebase.
+  for repo; do
+    clone_codebase "$client" "$repo" "$work/$repo"
+    say "the token clones $client/$repo: $(git -C "$work/$repo" log --oneline -1)"
+  done
+
+  # 3. The token lists the client's repositories, and only those.
+  resp=$(grant_api "$client" GET "/orgs/$client/repos")
+  status=$(tail -n1 <<<"$resp")
+  [ "$status" = 200 ] || fail "the token cannot list $client's repositories (HTTP $status): $resp"
+  names=$(sed '$d' <<<"$resp" | jq -r '.[].full_name' | sort | xargs)
+  [ "$names" = "$want" ] || fail "the token lists $client's repositories as '$names', expected '$want'"
+  say "the token lists $client's repositories: $names"
+
+  # 4. A push is refused, and the pushed branch does not reach the forge.
+  branch=push-probe-$RANDOM$RANDOM
+  git -C "$work/$first" -c user.name=sweeper -c user.email=sweeper@larkspur.test \
+    commit --quiet --allow-empty -m "push probe"
+  rc=0
+  out=$(grant_git "$client" -C "$work/$first" push origin "HEAD:refs/heads/$branch" 2>&1) || rc=$?
+  [ "$rc" -ne 0 ] || fail "the token was allowed to push $branch to $client/$first: $out"
+  heads=$(grant_git "$client" ls-remote --heads "$url" 2>&1) \
+    || fail "listing $client/$first's branches failed: $heads"
+  ! grep -q "refs/heads/$branch" <<<"$heads" \
+    || fail "the push of $branch failed but the branch is on the forge"
+  say "a push is refused: $(grep -m1 -iE 'denied|forbidden|403' <<<"$out" || tail -n1 <<<"$out")"
+
+  # 5. Creating a repository is refused, in the organization and as the user.
+  for path in "/orgs/$client/repos" /user/repos; do
+    resp=$(grant_api "$client" POST "$path" --data '{"name":"create-probe"}')
+    status=$(tail -n1 <<<"$resp")
+    [ "$status" = 403 ] \
+      || fail "creating a repository at $path was not refused with 403 (HTTP $status): $resp"
+    say "creating a repository at $path is refused: HTTP $status"
+  done
+}
+
+# Codebases that change between stages ------------------------------------
+#
+# A staged codebase's `main` on the forge is its baseline commit, then each
+# stage's commits on top, pushed in order by `make stage` and never forced
+# (forge-seed --stage). Its commits have fixed authors and dates, so each
+# stage's head has the same SHA on every machine. checks/<client>/codebase-heads
+# lists them, one `<repo> <stage> <sha>` per line, stages in order.
+
+# clone_staged_codebase CLIENT REPO DIR
+# Clones REPO as clone_codebase does, then proves its history is what CLIENT's
+# current stage says: `main` is that stage's head in codebase-heads, and every
+# earlier stage's head is an ancestor of it (history only grows; no stage's
+# commits were rewritten), and no later stage's head is on the forge at all
+# (so after `make reset` the forge holds the baseline commit alone).
+clone_staged_codebase() {
+  local client=$1 repo=$2 dir=$3 heads stage head want s sha later=no resp status
+  heads=$(dirname "${BASH_SOURCE[0]}")/$client/codebase-heads
+  stage=$(client_stage "$client")
+  clone_codebase "$client" "$repo" "$dir"
+  head=$(git -C "$dir" rev-parse HEAD)
+  want=$(awk -v r="$repo" -v s="$stage" '$1 == r && $2 == s { print $3 }' "$heads")
+  [ -n "$want" ] || fail "$heads has no head for $repo at $stage"
+  [ "$head" = "$want" ] \
+    || fail "$client/$repo main is $head at $stage, not $want ($(git -C "$dir" log --oneline -1))"
+  while read -r s sha; do
+    if [ "$later" = no ]; then
+      git -C "$dir" merge-base --is-ancestor "$sha" HEAD \
+        || fail "$client/$repo main at $stage does not build on its $s head $sha"
+      [ "$s" = "$stage" ] && later=yes
+      continue
+    fi
+    # A later stage's commits are not on the forge at all, not even
+    # unreachable: `make reset` empties the forge rather than rewinding main.
+    [ "$sha" != "$head" ] || continue
+    resp=$(grant_api "$client" GET "/repos/$client/$repo/git/commits/$sha")
+    status=$(tail -n1 <<<"$resp")
+    [ "$status" = 404 ] \
+      || fail "the forge holds $client/$repo's $s head $sha at $stage (HTTP $status)"
+  done < <(awk -v r="$repo" '$1 == r { print $2, $3 }' "$heads")
+  say "$client/$repo main is its $stage head $head, $(git -C "$dir" rev-list --count HEAD) commit(s): $(git -C "$dir" log --format=%s | paste -sd'|' | sed 's/|/ <- /g')"
+}
+
+# line_at DIR FILE LINE PATTERN
+# Succeeds if line LINE of DIR/FILE matches the extended regex PATTERN, and
+# prints it as FILE:LINE; fails the check otherwise. Pins a planted problem to
+# the place its finding names, so a stage that keeps the problem keeps it on
+# the same line, and the finding's location does not move.
+line_at() {
+  local dir=$1 file=$2 line=$3 pattern=$4 text
+  [ -f "$dir/$file" ] || fail "there is no $file"
+  text=$(sed -n "${line}p" "$dir/$file")
+  grep -qE "$pattern" <<<"$text" \
+    || fail "$file:$line does not match /$pattern/: '$text'"
+  say "  $file:$line: $(sed 's/^ *//' <<<"$text")"
+}
+
 # python_function FILE NAME
 # Prints the top-level Python function NAME in FILE, each line prefixed with
 # its line number, or nothing if FILE has no such function.

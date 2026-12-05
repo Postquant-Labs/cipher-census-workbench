@@ -1,0 +1,18 @@
+#!/bin/sh
+# stage-apply STAGE: Harrow & Vale's client-level stage hook (scripts/stage).
+# Runs on the presenter's machine, with COMPOSE set, once per stage moved
+# through, in order; on `make reset`, once as `stage-apply baseline`, after the
+# forge has been emptied and seeded again.
+#
+# It brings the client's codebases on the forge (dispatch, portal) to STAGE:
+# forge-seed pushes that stage's commits, from
+# clients/harrow-vale/codebase-stages/<repo>/<stage>/, on top of the previous
+# stage's, never forced (forge/forge-seed, stage_codebase).
+#   H06 - dispatch signs EDI with SHA256withRSA from mid-migration on.
+#   H08 - portal's client-auth PKCS#12 file and its password go at migrated.
+set -eu
+[ $# -eq 1 ] || { echo "usage: stage-apply STAGE" >&2; exit 2; }
+[ -n "${COMPOSE-}" ] || { echo "stage-apply: COMPOSE is not set" >&2; exit 2; }
+
+# shellcheck disable=SC2086 # COMPOSE is a command line
+$COMPOSE exec -T forge forge-seed --stage harrow-vale "$1"

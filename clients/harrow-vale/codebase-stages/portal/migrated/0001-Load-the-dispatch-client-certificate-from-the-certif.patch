@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harrow & Vale Logistics <it@harrow-vale.test>
+Date: Fri, 18 Dec 2026 09:00:00 +0000
+Subject: [PATCH] Load the dispatch client certificate from the certificate
+ store
+
+The client certificate the portal authenticates to dispatch with is now
+installed in the host's certificate store, and found there by its subject.
+The PKCS#12 file and its password are no longer in the repository or in
+appsettings.json.
+---
+ Dispatch/DispatchClient.cs |  24 ++++++++++++++++++++----
+ Portal.csproj              |   1 -
+ appsettings.json           |   4 ++--
+ certs/client-auth.pfx      | Bin 2776 -> 0 bytes
+ 4 files changed, 22 insertions(+), 7 deletions(-)
+ delete mode 100644 certs/client-auth.pfx
+
+diff --git a/Dispatch/DispatchClient.cs b/Dispatch/DispatchClient.cs
+index 128f111ff7c9d3a8a51afe839a3a60ddee34de15..c9f0b8ee3355176aaeebfea1e28f8c92da5c26e5 100644
+--- a/Dispatch/DispatchClient.cs
++++ b/Dispatch/DispatchClient.cs
+@@ -10,10 +10,15 @@ public sealed class DispatchOptions
+     public required ClientCertificateOptions ClientCertificate { get; init; }
+ }
+ 
++/// <summary>
++/// Where the portal's client certificate is installed: a certificate store
++/// ("CurrentUser/My") and the certificate's subject name. The certificate and
++/// its key are provisioned to the host, never kept in the repository.
++/// </summary>
+ public sealed class ClientCertificateOptions
+ {
+-    public required string Path { get; init; }
+-    public required string Password { get; init; }
++    public required string Store { get; init; }
++    public required string Subject { get; init; }
+ }
+ 
+ public sealed record Consignment(string Reference, string Status, DateTimeOffset UpdatedAt);
+@@ -34,8 +39,19 @@ public sealed class DispatchClient
+         _http = new HttpClient(handler) { BaseAddress = new Uri(settings.BaseUrl) };
+     }
+ 
+-    private static X509Certificate2 LoadClientCertificate(ClientCertificateOptions certificate) =>
+-        new(certificate.Path, certificate.Password);
++    private static X509Certificate2 LoadClientCertificate(ClientCertificateOptions certificate)
++    {
++        var location = certificate.Store.Split('/');
++        using var store = new X509Store(
++            Enum.Parse<StoreName>(location[1]), Enum.Parse<StoreLocation>(location[0]));
++        store.Open(OpenFlags.ReadOnly);
++        var found = store.Certificates.Find(
++            X509FindType.FindBySubjectName, certificate.Subject, validOnly: true);
++        return found.Count > 0
++            ? found[0]
++            : throw new InvalidOperationException(
++                $"no client certificate for {certificate.Subject} in {certificate.Store}");
++    }
+ 
+     public Task<Consignment?> GetConsignmentAsync(string reference) =>
+         _http.GetFromJsonAsync<Consignment>($"consignments/{Uri.EscapeDataString(reference)}");
+diff --git a/Portal.csproj b/Portal.csproj
+index 3a5c29b86dcc9d365b01c92576c838fdc93a4a1d..5183fc9fb82ee96e9edc2deb5ad8d549b01c97a0 100644
+--- a/Portal.csproj
++++ b/Portal.csproj
+@@ -10,7 +10,6 @@
+ 
+   <ItemGroup>
+     <Content Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+-    <None Update="certs/**" CopyToOutputDirectory="PreserveNewest" />
+   </ItemGroup>
+ 
+ </Project>
+diff --git a/appsettings.json b/appsettings.json
+index f37d266587c071c06feda53eb09f72abe96f0466..6d35c9f6ed05b188c8a36dad632b129c31f2118c 100644
+--- a/appsettings.json
++++ b/appsettings.json
+@@ -9,8 +9,8 @@
+   "Dispatch": {
+     "BaseUrl": "https://dispatch.harrowvale.test:8443/partner/",
+     "ClientCertificate": {
+-      "Path": "certs/client-auth.pfx",
+-      "Password": "hv-portal-2019"
++      "Store": "CurrentUser/My",
++      "Subject": "portal.harrowvale.test"
+     }
+   }
+ }
+diff --git a/certs/client-auth.pfx b/certs/client-auth.pfx
+deleted file mode 100644
+index c5ec9e0ec64bfeb3bfe5fa9111217065cf599118..0000000000000000000000000000000000000000
+Binary files a/certs/client-auth.pfx and /dev/null differ

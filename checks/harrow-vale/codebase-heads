@@ -1,0 +1,13 @@
+# The head of each Harrow & Vale codebase's `main` on the forge at each stage,
+# stages in order: <repo> <stage> <sha>. Read by clone_staged_codebase
+# (checks/lib.sh). The baseline is forge-seed's commit of
+# clients/harrow-vale/codebases/<repo>/; each later head adds that stage's
+# commits from clients/harrow-vale/codebase-stages/<repo>/<stage>/. Their
+# authors and dates are fixed, so these are the same on every machine: change
+# a codebase or a stage's commits, and its heads here change with it.
+dispatch baseline 9f555edf225cdf77a8255c48402e9b680db8cd40
+dispatch mid-migration b60f2fb27a05bdb3e27a27dce85be978e7f207be
+dispatch migrated b60f2fb27a05bdb3e27a27dce85be978e7f207be
+portal baseline b0df4b44c5685807ec120943aa917712d6969c4c
+portal mid-migration b0df4b44c5685807ec120943aa917712d6969c4c
+portal migrated baa9987915a5db1da634b777ad90bc70edde4f7a

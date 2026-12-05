@@ -19,6 +19,7 @@ from the public key or certificate) stay stable across runs and stages
 | `hv-mail01/dh1024.pem` | 1024-bit finite-field DH parameters | `hv-mail01` Postfix, at `baseline` and `mid-migration` (`/etc/postfix/dh1024.pem`) | H05 |
 | `hv-mail01/smtpd.key`, `hv-mail01/smtpd.crt` | RSA-2048 key and its self-signed certificate for `mail.harrowvale.test` (and `hv-mail01`), valid to 2036 | `hv-mail01` Postfix, for STARTTLS | none; RSA because TLS 1.2's DHE suites, through which H05 shows, all authenticate with RSA |
 | `hv-ftp01/ssh_host_ed25519_key` (+ `.pub`) | Ed25519 SSH host key, the host's only one, fingerprint `SHA256:HE8raoH7zn2D0zbz+q1K0eorj0r/6I/+7KBxziLjqLM` | `hv-ftp01` sshd; its public key is the entry in `hv-app01`'s `known_hosts` | none (H10's discovered target) |
+| `portal/client-auth.pfx` | PKCS#12, password `hv-portal-2019` (in the portal's `appsettings.json`), holding an RSA-2048 key and its self-signed client-auth certificate for `portal.harrowvale.test`, valid to 2036 | the `portal` codebase on the forge, as `certs/client-auth.pfx`, at `baseline` and `mid-migration` | H08 |
 | `grants/grant-collector` (+ `.pub`) | Ed25519 SSH key, forced command, no forwarding or PTY on `hv-app01` and `hv-mail01` | the sweeper, as `larkspur@hv-app01` and `larkspur@hv-mail01` | none (the access grant) |
 
 The keystore was generated once, with keytool from OpenJDK 21, by:
@@ -56,6 +57,29 @@ openssl req -x509 -newkey rsa:2048 -nodes -keyout smtpd.key -out smtpd.crt -days
   -subj "/CN=mail.harrowvale.test/O=Harrow & Vale Logistics" \
   -addext "subjectAltName=DNS:mail.harrowvale.test,DNS:hv-mail01"
 ```
+
+The portal's client-auth PKCS#12 file was generated once, with OpenSSL 3.5,
+by:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -keyout client-auth.key -out client-auth.crt -days 3650 -sha256 \
+  -subj "/CN=portal.harrowvale.test/O=Harrow & Vale Logistics" \
+  -addext "extendedKeyUsage=clientAuth" -addext "keyUsage=critical,digitalSignature"
+openssl pkcs12 -export -inkey client-auth.key -in client-auth.crt -name portal-client-auth \
+  -passout pass:hv-portal-2019 -out client-auth.pfx
+```
+
+(the key and certificate files were then discarded). Its certificate's
+SHA-256 fingerprint is
+`0F:0F:5C:F3:D9:C3:3F:FF:F2:53:37:9B:E5:6B:B1:24:62:46:17:7F:98:EF:B5:AB:9A:AD:3F:2A:05:A6:A1:2F`,
+held also by the H08 self-check. The H08 planted problem is the file being
+committed in the portal codebase, so the codebase holds a symbolic link,
+`codebases/portal/certs/client-auth.pfx`, to it here: the bytes live under
+this allowlisted directory, and forge-seed follows the link and commits the
+file at the path the manifest names. The `migrated` stage's commit deletes
+it; its patch (`codebase-stages/portal/migrated/`) is made with
+`--no-binary`, so the key's bytes are nowhere else in this repository.
+
 `grants/` is mounted read-only into the sweeper at
 `/workbench/grants/harrow-vale/`; git checks the private keys out with mode
 0644, so the self-checks hand ssh a private 0600 copy (`grant_ssh` in

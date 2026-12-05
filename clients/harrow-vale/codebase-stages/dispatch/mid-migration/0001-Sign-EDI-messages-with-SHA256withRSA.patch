@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Harrow & Vale Logistics <it@harrow-vale.test>
+Date: Fri, 11 Dec 2026 09:00:00 +0000
+Subject: [PATCH] Sign EDI messages with SHA256withRSA
+
+Every trading partner now verifies SHA-256 signatures, so outbound EDI
+messages are signed, and inbound ones verified, with SHA256withRSA instead
+of SHA1withRSA. The key stays RSA: our partners' AS2 gateways cannot verify
+anything else yet.
+---
+ src/main/java/com/harrowvale/dispatch/edi/EdiSigner.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/main/java/com/harrowvale/dispatch/edi/EdiSigner.java b/src/main/java/com/harrowvale/dispatch/edi/EdiSigner.java
+index 89a9fbfc46b0360771a7b30c7033861d7e531f0a..45accedeba8a8a5e5df788f2994ed0f275657cfd 100644
+--- a/src/main/java/com/harrowvale/dispatch/edi/EdiSigner.java
++++ b/src/main/java/com/harrowvale/dispatch/edi/EdiSigner.java
+@@ -13,7 +13,7 @@ import java.security.interfaces.RSAPrivateKey;
+  */
+ public final class EdiSigner {
+   /** The signature algorithm agreed with our trading partners. */
+-  static final String SIGNATURE_ALGORITHM = "SHA1withRSA";
++  static final String SIGNATURE_ALGORITHM = "SHA256withRSA";
+ 
+   private final PrivateKey key;
+ 

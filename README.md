@@ -52,8 +52,10 @@ example in another git worktree).
 
 CI (`.github/workflows/ci.yml`) runs `make lint` and `make up && make check`
 on every pull request and push to `main`, walks Harrow & Vale through its
-stages with `make check` at each, checks that going back is refused and that
-`make reset` restores baseline, then runs `make down`.
+stages with `make check` at each (bringing it up again at `mid-migration`, to
+prove the stage survives `make up`), checks that going back is refused and
+that `make reset` restores baseline and leaves the forge as it was first
+seeded, then runs `make down`.
 
 ### Stages
 
@@ -69,9 +71,11 @@ show. A freshly brought-up workbench has every client at `baseline`.
 - Quillfeather Florist has a single stage: `STAGE=baseline` changes nothing,
   and any other stage is refused. Tidewell is refused until it has something
   that changes between stages.
-- `make reset` does not touch the forge yet, because no stage pushes commits
-  to it yet. Once one does, `make reset` must also empty the forge and seed it
-  again, so it holds only the baseline.
+- `make reset` also empties the forge (every organization's repositories are
+  deleted) and seeds
+  it again, so it holds only the baselines and none of the commits stages
+  pushed. Users, organizations and repository tokens are kept, so the grants
+  the sweeper holds still work.
 
 Each client's current stage is recorded in the `stages` volume, one file per
 client (none means baseline). The sweeper and every staged host mount it
@@ -101,12 +105,14 @@ is reachable, serves that key, and is named in and reached by no grant.
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
 | Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05 |
+| Harrow & Vale Logistics | `harrow-vale/dispatch` (Java), staged | H06, H09 |
+| Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
 
 The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
 provider's, and holds every client's codebases.
 
-The rest of Harrow & Vale Logistics and all of Tidewell Scheduling are not
-built yet; their manifests describe what is planned.
+Tidewell Scheduling and Harrow & Vale's unplanted codebase are not built
+yet; the manifests and `docs/design.md` describe what is planned.
 
 ## Layout
 
@@ -120,9 +126,12 @@ checks/run.sh                  finds and runs the self-checks, inside the sweepe
 checks/lib.sh                  shared helpers for self-checks
 checks/<client>/<ID>-<slug>.sh one self-check per planted problem
 checks/<client>/grant-<slug>.sh   a check of a grant that serves several planted problems
+checks/<client>/codebase-heads each staged codebase's head SHA at each stage
 clients/<client>/MANIFEST.md   the planted-problem manifest
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
+clients/<client>/codebase-stages/<repo>/<stage>/  that stage's commits to it, as patches
+clients/<client>/stage-apply   the client's stage hook (Harrow & Vale's pushes stage commits)
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
@@ -181,14 +190,53 @@ token's doing. To add a codebase:
    (`checks/lib.sh`), which uses only the client's token, and prove the
    planted problem at the place the manifest names (`python_function` prints
    one Python function with line numbers).
-3. For a client's first codebase, add a grant check like
-   `checks/quillfeather/grant-repo-token.sh`: the token clones and lists only
-   the client's repositories, and is refused a push and repository creation.
+3. Add the client's grant check, `checks/<client>/grant-repo-token.sh`,
+   calling `prove_repo_token_grant <client> <repo>...` with every one of its
+   codebases: the token clones each and lists only those repositories, and is
+   refused a push and repository creation.
    It is named `grant-<slug>.sh`, not after a manifest ID, because the grant
    serves several planted problems (`make check ONLY=grant`).
 
+A codebase that must hold a key or keystore at a path of its own (Harrow &
+Vale's `portal/certs/client-auth.pfx`, H08) holds a symbolic link there to the
+file under the client's `throwaway-keys/`; forge-seed follows it and commits
+the file. `make lint` fails on any key, certificate or keystore file outside
+`throwaway-keys/` that is not such a link, because gitleaks cannot see into a
+binary keystore.
+
 Unplanted codebases (real upstream projects at pinned SHAs) are not squashed
 into a baseline commit like this; they need pushing at their own SHAs.
+
+### A codebase that changes between stages
+
+On the forge, a stage is commits pushed in order on top of the previous
+stage's, never forced, so finding IDs stay stable and the ledger shows real
+resolved and new findings (`harrow-vale/dispatch` and `harrow-vale/portal`).
+
+1. The baseline is `clients/<client>/codebases/<repo>/`, as for any codebase.
+2. Each stage's commits are `git format-patch` files in
+   `clients/<client>/codebase-stages/<repo>/<stage>/`, applied in name order
+   with `git am`. A stage that changes nothing in a repository has no
+   directory. Each patch carries a fixed author, date (one week after the
+   stage before is the convention) and message; the committer is the client
+   at the author's date, so every head has the same SHA on every machine.
+   Make one from a scratch clone at the previous stage's head with
+   `git format-patch --full-index --no-binary --no-signature --zero-commit`:
+   `--no-binary` keeps a deleted keystore's bytes out of the patch (git
+   applies the deletion from the full index line).
+3. The client's `stage-apply` hook runs
+   `$COMPOSE exec -T forge forge-seed --stage <client> "$1"`
+   (`clients/harrow-vale/stage-apply`). forge-seed rebuilds the stage's head
+   from the baseline and the patches, and fast-forwards `main` to it; a
+   `main` that is not on the way there is refused, naming `make reset`.
+   Re-applying the current stage changes nothing, and `make up` keeps the
+   stage's commits.
+4. List each stage's head in `checks/<client>/codebase-heads`, and clone with
+   `clone_staged_codebase <client> <repo> DIR` (`checks/lib.sh`) in the
+   self-checks: it proves `main` is the current stage's head, builds on every
+   earlier stage's head, and that no later stage's commit is on the forge.
+   Pin each planted problem to its line with `line_at`, so a problem that
+   persists keeps its place (`checks/harrow-vale/H06-edi-sha1withrsa.sh`).
 
 ### Adding an SSH access grant to a host
 
@@ -255,7 +303,9 @@ both.
   to the workbench's `docker compose` command, as `stage-apply <stage>` once
   for each stage moved through, in order, after that stage is recorded. On
   `make reset` it runs once as `stage-apply baseline` and must return what it
-  changed to baseline.
+  changed to baseline; by then the forge has already been emptied and seeded
+  again. Harrow & Vale's pushes its codebases' stage commits (see "A codebase
+  that changes between stages").
 
 A client with neither is refused by `make stage`. Self-checks of a problem
 that changes between stages branch on `client_stage <client>` and assert what

@@ -9,17 +9,28 @@
 # - a private organization <client>, holding
 # - a private repository <repo> per codebase directory, whose baseline is a
 #   single commit of that directory, made with a fixed author, committer and
-#   date, so its SHA is the same on every run and every machine. A `main`
-#   that already contains the baseline (later commits pushed on top of it, as
-#   a stage will) is kept; any other `main` is reset to the baseline. Any
-#   other branch or tag (say, one a self-check pushed when it should have been
-#   refused) is removed.
+#   date, so its SHA is the same on every run and every machine. Symbolic
+#   links in the directory are followed (a key kept under throwaway-keys/ is
+#   committed as a file). A `main` that already contains the baseline (a
+#   stage's commits pushed on top of it) is kept; any other `main` is reset to
+#   the baseline. Any other branch or tag (say, one a self-check pushed when
+#   it should have been refused) is removed.
 # - one repository token, larkspur-sweep, issued by <client>-owner with
 #   read-only scopes, handed to the sweeper as /workbench/repo-tokens/<client>.
 #   An existing token is kept while it still matches; otherwise it is replaced.
 #
 # `forge-seed --state` only prints the forge's state (users, organizations,
 # repositories, branch and tag heads, tokens), so two runs can be compared.
+#
+# `forge-seed --stage CLIENT STAGE` brings each of CLIENT's codebases to
+# STAGE (a client's stage-apply hook runs it, `make stage`): the stages'
+# commits, clients/<client>/codebase-stages/<repo>/<stage>/*.patch, are
+# applied on the baseline in stage order, and `main` is fast-forwarded to the
+# result, never forced (stage_codebase).
+#
+# `forge-seed --empty` deletes every organization's repositories (the forge
+# holds no others), keeping users, organizations and tokens; `make reset` runs
+# it, then seeds again.
 set -euo pipefail
 # Let a failure inside $(...) stop the script too.
 shopt -s inherit_errexit
@@ -119,15 +130,35 @@ ensure_repo() {
   log "created repository $org/$repo"
 }
 
-# push_codebase ORG REPO DIR NAME: makes ORG/REPO's only branch `main`, and
-# removes any other branch or tag. `main` is the baseline, one commit of DIR
-# authored by NAME, unless the forge's `main` already contains the baseline,
-# in which case it is kept.
-push_codebase() {
-  local org=$1 repo=$2 dir=$3 name=$4 work baseline sha
-  work=$(mktemp -d)
-  cp -R "$dir/." "$work/"
-  baseline=$(
+# client_name CLIENT: the client's name, from its manifest's title.
+client_name() {
+  local name
+  name=$(sed -n '1s/^# \(.*\): planted-problem manifest$/\1/p' "$CLIENTS/$1/MANIFEST.md")
+  [ -n "$name" ] || die "no client name in clients/$1/MANIFEST.md"
+  printf '%s\n' "$name"
+}
+
+# client_stages CLIENT: CLIENT's stages in order, one per line, from its
+# manifest's `**Stages:**` line; `baseline` alone for a client without one.
+# scripts/stage reads the line the same way (this runs in the forge, which
+# cannot share its code): keep the two in step.
+client_stages() {
+  local run
+  run=$(sed -n 's/^\*\*Stages:\*\* *\(`[a-z-]*`\( → `[a-z-]*`\)*\).*/\1/p' \
+          "$CLIENTS/$1/MANIFEST.md" | head -n1)
+  if [ -z "$run" ]; then echo baseline; return; fi
+  sed 's/ → /,/g' <<<"$run" | tr -d '`' | tr ',' '\n'
+}
+
+# build_baseline WORK ORG REPO DIR NAME: makes WORK a git repository whose
+# `main` is the baseline: one commit of DIR authored by NAME at COMMIT_DATE.
+# Symbolic links in DIR are followed, so a file kept elsewhere in this
+# repository (a key under throwaway-keys/) is committed as a file. Prints its
+# SHA.
+build_baseline() {
+  local work=$1 org=$2 repo=$3 dir=$4 name=$5
+  cp -RL "$dir/." "$work/"
+  (
     cd "$work"
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
       GIT_AUTHOR_NAME="$name" GIT_AUTHOR_EMAIL="it@$org.test" GIT_AUTHOR_DATE=$COMMIT_DATE \
@@ -137,6 +168,16 @@ push_codebase() {
     git commit --quiet --no-verify -m "Import the $repo codebase"
     git rev-parse HEAD
   )
+}
+
+# push_codebase ORG REPO DIR NAME: makes ORG/REPO's only branch `main`, and
+# removes any other branch or tag. `main` is the baseline, one commit of DIR
+# authored by NAME, unless the forge's `main` already contains the baseline,
+# in which case it is kept.
+push_codebase() {
+  local org=$1 repo=$2 dir=$3 name=$4 work baseline sha
+  work=$(mktemp -d)
+  baseline=$(build_baseline "$work" "$org" "$repo" "$dir" "$name")
   sha=$(
     cd "$work"
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
@@ -164,6 +205,92 @@ push_codebase() {
   else
     log "$org/$repo main is $sha, which builds on the baseline $baseline"
   fi
+}
+
+# stage_codebase CLIENT REPO STAGE NAME: brings CLIENT/REPO's `main` to STAGE.
+# STAGE's head is rebuilt here from scratch: the baseline, then, for each of
+# the client's stages up to and including STAGE in order, that stage's
+# commits for REPO, clients/<client>/codebase-stages/<repo>/<stage>/*.patch
+# (`git format-patch` files, applied in name order with `git am`). Each patch
+# carries its own author, date and message, and the committer is NAME at the
+# author's date, so every stage's head has the same SHA on every machine.
+#
+# The forge's `main` must already be STAGE's head (nothing to do) or one of
+# its ancestors, an earlier stage; it is then fast-forwarded, never forced,
+# so history only grows. Anything else is refused: `make reset` starts again.
+stage_codebase() {
+  local client=$1 repo=$2 want=$3 name=$4 work head current s patch rc
+  local url=$FORGE/$client/$repo.git
+  work=$(mktemp -d)
+  build_baseline "$work" "$client" "$repo" "$CLIENTS/$client/codebases/$repo" "$name" >/dev/null
+  head=$(
+    cd "$work"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+      GIT_COMMITTER_NAME="$name" GIT_COMMITTER_EMAIL="it@$client.test"
+    for s in $(client_stages "$client"); do
+      for patch in "$CLIENTS/$client/codebase-stages/$repo/$s"/*.patch; do
+        [ -f "$patch" ] || continue
+        git am --quiet --committer-date-is-author-date "$patch" >&2 \
+          || die "$client/$repo: ${patch#"$CLIENTS/"} does not apply"
+      done
+      [ "$s" = "$want" ] && break
+    done
+    git rev-parse HEAD
+  )
+  # The forge's main before this run; pushed forward to head if need be.
+  current=$(
+    cd "$work"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    local auth=(-c "http.extraHeader=Authorization: $(basic_auth "$ADMIN")") forge_main
+    rc=0
+    git "${auth[@]}" fetch --quiet "$url" main || rc=$?
+    [ "$rc" -eq 0 ] || die "could not fetch $client/$repo main (is the forge seeded? make up)"
+    forge_main=$(git rev-parse FETCH_HEAD)
+    if [ "$forge_main" = "$head" ]; then
+      :
+    elif git merge-base --is-ancestor "$forge_main" "$head"; then
+      # A plain push: the forge refuses it unless it is a fast-forward.
+      git "${auth[@]}" push --quiet "$url" "$head:refs/heads/main" >&2
+    else
+      die "$client/$repo main is $forge_main, which is not on the way to its $want head $head; run make reset"
+    fi
+    printf '%s\n' "$forge_main"
+  )
+  rm -rf "$work"
+  wait_for_branch "$client/$repo" main "$head"
+  if [ "$current" = "$head" ]; then
+    log "$client/$repo main is already its $want head $head"
+  else
+    log "$client/$repo main moved forward from $current to its $want head $head"
+  fi
+}
+
+# stage_client CLIENT STAGE: brings each of CLIENT's codebases to STAGE.
+stage_client() {
+  local client=$1 want=$2 name repo_dir
+  [ -f "$CLIENTS/$client/MANIFEST.md" ] || die "no client $client"
+  client_stages "$client" | grep -qx -- "$want" || die "$want is not one of $client's stages"
+  name=$(client_name "$client")
+  for repo_dir in "$CLIENTS/$client/codebases"/*/; do
+    [ -d "$repo_dir" ] || continue
+    stage_codebase "$client" "$(basename "$repo_dir")" "$want" "$name"
+  done
+}
+
+# empty_forge: deletes every organization's repositories (every codebase is
+# in one), so seeding again leaves only the baselines (`make reset`). Users,
+# organizations and tokens are kept: the grants a client handed over stay the
+# same.
+empty_forge() {
+  local org orgs repo repos
+  orgs=$(api "$ADMIN" GET '/admin/orgs?limit=50' | jq -r '.[].username')
+  for org in $orgs; do
+    repos=$(api "$ADMIN" GET "/orgs/$org/repos?limit=50" | jq -r '.[].name')
+    for repo in $repos; do
+      api "$ADMIN" DELETE "/repos/$org/$repo" >/dev/null
+      log "deleted repository $org/$repo"
+    done
+  done
 }
 
 # wait_for_branch ORG/REPO BRANCH SHA: the forge indexes a push in the
@@ -241,17 +368,18 @@ main() {
   local dir client owner name repo_dir
   case ${1-} in
     --state) state; return ;;
+    --stage) [ $# -eq 3 ] || die "usage: forge-seed --stage CLIENT STAGE"
+      stage_client "$2" "$3"; return ;;
+    --empty) empty_forge; return ;;
     '') ;;
-    *) die "usage: forge-seed [--state]" ;;
+    *) die "usage: forge-seed [--state | --stage CLIENT STAGE | --empty]" ;;
   esac
   ensure_admin
   for dir in "$CLIENTS"/*/codebases; do
     [ -d "$dir" ] || continue
     client=$(basename "$(dirname "$dir")")
     owner=$client-owner
-    # The client's name, from its manifest's title.
-    name=$(sed -n '1s/^# \(.*\): planted-problem manifest$/\1/p' "$CLIENTS/$client/MANIFEST.md")
-    [ -n "$name" ] || die "no client name in clients/$client/MANIFEST.md"
+    name=$(client_name "$client")
     ensure_owner "$client" "$owner" "$name"
     ensure_org "$client" "$owner" "$name"
     for repo_dir in "$dir"/*/; do

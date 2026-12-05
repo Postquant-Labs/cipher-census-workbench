@@ -18,7 +18,8 @@
 # - clients/<client>/stage-apply STAGE, if present: run here, once per stage
 #   in order (so commits a stage pushes go in order), with COMPOSE set. On
 #   --reset it runs once, with `baseline`, and must return the client's
-#   systems to baseline.
+#   systems to baseline. Before that, --reset empties the forge and seeds it
+#   again, so every codebase is back to its baseline commit alone.
 # - clients/<client>/hosts/<host>/stage-apply, if present, marks a host whose
 #   configuration changes between stages. The host's image runs that script
 #   on every start, writing its configuration for the recorded stage. After
@@ -166,6 +167,11 @@ reset() {
   local client hosts=""
   require_up
   store sh -c 'rm -f ./*'
+  # Empty the forge and seed it again, so it holds only the baselines: the
+  # commits stages pushed are gone with the repositories that held them.
+  echo "== the forge: emptied and seeded again"
+  "${compose[@]}" exec -T forge forge-seed --empty
+  "${compose[@]}" exec -T forge forge-seed >/dev/null
   for client in $(clients); do
     if [ -x "clients/$client/stage-apply" ]; then
       echo "== $client: baseline"
