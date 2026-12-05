@@ -35,3 +35,7 @@ _Avoid_: Wild repo, third-party target
 **Published report**:
 A report the product produced against the workbench, committed to the workbench so anyone can compare it with what it describes.
 _Avoid_: Sample report, demo output
+
+**Sweeper**:
+The container on the workbench's network from which the licensed product sweeps; the network is everything it can reach.
+_Avoid_: Scanner host, runner

@@ -11,10 +11,12 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 
 ## Planted problems
 
-| ID | What is wrong | Where |
-|---|---|---|
-| Q01 | The offered SSH grant is over-privileged, so the product refuses it. This is a grant problem, not a crypto problem. | `grants/grant-overprivileged` |
-| Q02 | nginx accepts TLS 1.0 and 1.1. | `qf-web01` `nginx.conf`; endpoint `shop.quillfeather.test` |
-| Q03 | The site certificate has an RSA-2048 key. | `qf-web01` |
-| Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job |
-| Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler |
+"Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to the product issue for the gap. A gap is never dropped from the manifest.
+
+| ID | What is wrong | Where | Detected by product |
+|---|---|---|---|
+| Q01 | The offered SSH grant is over-privileged, so the product refuses it. This is a grant problem, not a crypto problem. | `grants/grant-overprivileged` | unknown |
+| Q02 | nginx accepts TLS 1.0 and 1.1. | `qf-web01` `nginx.conf`; endpoint `shop.quillfeather.test` | unknown |
+| Q03 | The site certificate has an RSA-2048 key. | `qf-web01` | unknown |
+| Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job | unknown |
+| Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler | unknown |
