@@ -28,6 +28,10 @@ _Avoid_: Expected results, EXPECTED.md (the private acceptance fixture's list)
 One named point in a fictional client's migration (such as baseline, mid-migration, migrated), which the presenter switches between sweeps so the ledger has history to show.
 _Avoid_: Version, scenario, era
 
+**Self-check**:
+A script that proves one planted problem is present using ordinary tools (`openssl`, `ssh-keyscan`, `keytool`, `kubectl`), never the product; run from the sweeper by `make check`.
+_Avoid_: Test, expected result
+
 **Unplanted codebase**:
 A pinned copy of a real open-source project in the workbench, whose findings nobody staged.
 _Avoid_: Wild repo, third-party target

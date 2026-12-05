@@ -1,0 +1,6 @@
+# Host images are built with the repo root as context (see compose.yaml);
+# keep the context small.
+.git
+.github
+.claude
+docs

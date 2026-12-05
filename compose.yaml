@@ -1,0 +1,43 @@
+# The workbench: fictional clients' hosts plus the sweeper, on one network.
+#
+# Conventions for adding to this file:
+# - Each host is a service named after its hostname (e.g. qf-web01) and joins
+#   the `workbench` network. Its public `.test` names are network aliases, so
+#   they resolve inside the network and nothing on the host machine is edited.
+# - Hosts are built from clients/<client>/hosts/<host>/ with the repo root as
+#   build context, so they can copy that client's throwaway-keys/.
+# - No ports are published to the host machine; everything is reached from the
+#   sweeper.
+# - Each host has a healthcheck, so `make up` (compose --wait) returns only
+#   once it is serving.
+
+networks:
+  workbench:
+
+services:
+  sweeper:
+    build: sweeper
+    hostname: sweeper
+    init: true
+    networks: [workbench]
+    volumes:
+      - ./checks:/workbench/checks:ro
+    depends_on:
+      qf-web01:
+        condition: service_healthy
+
+  # Quillfeather Florist ---------------------------------------------------
+
+  qf-web01:
+    build:
+      context: .
+      dockerfile: clients/quillfeather/hosts/qf-web01/Dockerfile
+    hostname: qf-web01
+    networks:
+      workbench:
+        aliases: [shop.quillfeather.test]
+    healthcheck:
+      test: ["CMD", "curl", "-kfsS", "-o", "/dev/null", "https://localhost/"]
+      interval: 2s
+      timeout: 5s
+      retries: 15

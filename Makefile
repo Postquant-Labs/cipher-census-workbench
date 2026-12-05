@@ -1,0 +1,35 @@
+# cipher-census workbench. Only Docker (with the compose plugin) is required.
+# Run `make help` for the targets.
+
+# Compose project name. Override to run two copies side by side.
+PROJECT ?= cipher-census-workbench
+COMPOSE := docker compose --project-name $(PROJECT) --file compose.yaml
+PROJECT_FILTER := --filter label=com.docker.compose.project=$(PROJECT)
+
+# Self-checks to run: manifest IDs or prefixes, e.g. `make check ONLY="Q02 Q03"`.
+ONLY ?=
+
+.PHONY: help up down check lint ps logs
+
+help: ## List the targets
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-6s %s\n", $$1, $$2}'
+
+up: ## Build and start the workbench; returns once every host is healthy
+	$(COMPOSE) up --detach --build --wait
+
+down: ## Stop the workbench and remove its containers, networks and volumes
+	$(COMPOSE) down --volumes --remove-orphans
+	@left="$$(docker ps -aq $(PROJECT_FILTER))$$(docker network ls -q $(PROJECT_FILTER))$$(docker volume ls -q $(PROJECT_FILTER))"; \
+	if [ -n "$$left" ]; then echo "make down left resources behind:"; docker ps -a $(PROJECT_FILTER); docker network ls $(PROJECT_FILTER); docker volume ls $(PROJECT_FILTER); exit 1; fi
+
+check: ## Run the self-checks from the sweeper (needs `make up`)
+	$(COMPOSE) exec -T sweeper /workbench/checks/run.sh $(ONLY)
+
+lint: ## Scan for secrets outside the throwaway-keys directories
+	scripts/secret-scan.sh
+
+ps: ## Show the workbench's containers
+	$(COMPOSE) ps
+
+logs: ## Show the workbench's container logs
+	$(COMPOSE) logs

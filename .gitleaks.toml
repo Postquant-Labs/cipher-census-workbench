@@ -1,0 +1,15 @@
+# gitleaks configuration (run with `make lint`).
+#
+# Every throwaway key and certificate the workbench uses is committed on
+# purpose, in directories named `throwaway-keys/` (ADR-0002). Those directories
+# are allowlisted as a whole; a key anywhere else fails the scan. Keep this in
+# step with .github/secret_scanning.yml.
+
+title = "cipher-census workbench"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Throwaway keys and certificates that protect nothing (ADR-0002)"
+paths = ['''(^|/)throwaway-keys/''']
