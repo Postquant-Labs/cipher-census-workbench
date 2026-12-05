@@ -150,9 +150,9 @@ and fails if its node, its network or its admin kubeconfig is left.
   the cluster. The node is then connected to the `workbench` network as
   `app.tidewell.test`, `pq.tidewell.test` and `api.tidewell.test`.
   ingress-nginx listens on the node's ports 80 and 443 (host ports in kind's
-  manifest for it), and the API server on 6443, whose certificate carries
-  `api.tidewell.test`. So the sweeper reaches all three by name, and the
-  presenter's machine is not touched.
+  manifest for it), and the API server on 6443, which serves a committed
+  certificate for `api.tidewell.test`. So the sweeper reaches all three by
+  name, and the presenter's machine is not touched.
 - **What runs.** ingress-nginx 1.15 (with `--enable-ssl-passthrough`) and
   cert-manager 1.21, from their pinned manifests, then Tidewell's own objects
   in `clients/tidewell/cluster/base/`: its namespaces, the grant, the
@@ -165,6 +165,17 @@ and fails if its node, its network or its admin kubeconfig is left.
   the committed one matches the `app-tls` Certificate's spec, so cert-manager
   keeps it, and `scripts/cluster up` fails if it ever issues another (see the
   keys' README).
+- **The API server's certificate.** kubeadm, which kind runs inside the node,
+  makes the cluster's CA and the API server's certificate. `kind.yaml` mounts
+  the committed CA where kubeadm uses it instead of making one, and a
+  committed certificate the API server serves to a client asking for
+  `api.tidewell.test` by SNI, so a sweep sees the same certificate on every
+  bring-up; kubeadm still issues the API server's default certificate (for
+  the node's address) per bring-up. `scripts/cluster up` fails if the node's
+  CA is not the committed one, and
+  `checks/tidewell/stable-api-server-cert.sh` checks what the sweeper sees
+  (see the keys' README, which also lists what else is generated per
+  bring-up).
 - **Two kinds of TLS endpoint.** ingress-nginx terminates `app.tidewell.test`
   with the TLS groups its ConfigMap's `ssl-ecdh-curve` names, which apply to
   every host it terminates. `pq.tidewell.test` needs different groups, so
