@@ -323,6 +323,24 @@ grant_kubectl() {
   return "$rc"
 }
 
+# Discovered targets ------------------------------------------------------
+
+# prove_no_grant_names TARGET NAMES
+# Proves that no grant the sweeper holds, for any client, names TARGET: not
+# the SSH grant keys (their comments included), the repository tokens or the
+# kubeconfigs. NAMES is an extended regex of TARGET's names, matched without
+# regard to case.
+prove_no_grant_names() {
+  local target=$1 names=$2 dir named rc=0
+  for dir in "$GRANTS_DIR" "$REPO_TOKENS_DIR" "$KUBECONFIGS_DIR"; do
+    [ -n "$(ls -A "$dir" 2>/dev/null)" ] || fail "the sweeper holds no grants in $dir"
+  done
+  named=$(grep -rlIiE "$names" "$GRANTS_DIR" "$REPO_TOKENS_DIR" "$KUBECONFIGS_DIR") || rc=$?
+  [ "$rc" -le 1 ] || fail "could not search the grants for $target (grep exit $rc)"
+  [ -z "$named" ] || fail "a grant names $target: $named"
+  say "no grant in $GRANTS_DIR, $REPO_TOKENS_DIR or $KUBECONFIGS_DIR names $target"
+}
+
 # Codebases that change between stages ------------------------------------
 #
 # A staged codebase's `main` on the forge is its baseline commit, then each

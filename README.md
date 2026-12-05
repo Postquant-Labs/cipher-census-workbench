@@ -108,7 +108,7 @@ what the manifest says for that stage.
 | Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
-| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T04, T05, T06, T09, T10 |
+| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10 |
 | Tidewell Scheduling | `tw-billing01` (nginx), in no grant | `legacy-billing.tidewell.test` (HTTPS) | none: the discovered target of T09 |
 
 `hv-ftp01` is a **discovered target**: it runs on the workbench network, but
@@ -392,7 +392,12 @@ both.
   `make reset` it runs once as `stage-apply baseline` and must return what it
   changed to baseline; by then the forge has already been emptied and seeded
   again. Harrow & Vale's pushes its codebases' stage commits (see "A codebase
-  that changes between stages").
+  that changes between stages"). Before recording anything, `make stage` also
+  runs it as `stage-apply --check <stage>` for each stage it would move
+  through; the hook exits 0 if it can apply that stage, and otherwise prints
+  why and fails, and the stage is refused, unrecorded. Every hook must
+  handle `--check` (Harrow & Vale's always succeeds; Tidewell's succeeds only
+  for a stage whose `clients/tidewell/cluster/stages/<stage>/` exists).
 
 A client with neither is refused by `make stage`. Self-checks of a problem
 that changes between stages branch on `client_stage <client>` and assert what

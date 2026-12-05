@@ -37,14 +37,7 @@ say "  $(ssh-keygen -l -f - <<<"$keys")"
 
 # 2. No grant names it: not the SSH grant keys (their comments included), the
 #    repository tokens or the kubeconfigs the sweeper holds, for any client.
-for dir in "$GRANTS_DIR" "$REPO_TOKENS_DIR" "$KUBECONFIGS_DIR"; do
-  [ -n "$(ls -A "$dir" 2>/dev/null)" ] || fail "the sweeper holds no grants in $dir"
-done
-rc=0
-named=$(grep -rlIiE "$names" "$GRANTS_DIR" "$REPO_TOKENS_DIR" "$KUBECONFIGS_DIR") || rc=$?
-[ "$rc" -le 1 ] || fail "could not search the grants for $host (grep exit $rc)"
-[ -z "$named" ] || fail "a grant names $host: $named"
-say "no grant in $GRANTS_DIR, $REPO_TOKENS_DIR or $KUBECONFIGS_DIR names $host"
+prove_no_grant_names "$host" "$names"
 
 # 3. And no SSH grant gets into it: hv-ftp01 refuses every grant key, so no
 #    authorized_keys on it lists one. (The product itself never connects.)

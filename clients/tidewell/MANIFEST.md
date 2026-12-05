@@ -39,9 +39,10 @@ The service account's `get`/`list` covers Secrets in every namespace, because T0
 
 In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's kubeconfig where they read the cluster:
 - the grant: `grant-service-account.sh` (a `SelfSubjectRulesReview` in each namespace shows only `get`/`list`)
+- T03: the ingress-nginx ConfigMap's `ssl-ecdh-curve`
 - T04, T10: `openssl s_client -groups`
 - T05: the `ClusterIssuer` and `Certificate` specs, and the certificate `app.tidewell.test` serves
 - T06: the `notify-mtls` Secret
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
 
-T01, T02, T03, T07 and T08 come with Tidewell's codebases and its later stages.
+T01, T02, T07 and T08 come with Tidewell's codebases, and every problem's later stages with them.

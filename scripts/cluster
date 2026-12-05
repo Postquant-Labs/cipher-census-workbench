@@ -120,7 +120,8 @@ recorded_stage() {
 # manager, so applying it alone brings the cluster to that stage.
 stage() {
   local stage=$1
-  [ -d "$dir/stages/$stage" ] || die "tidewell's cluster has no configuration for $stage ($dir/stages/$stage)"
+  compgen -G "$dir/stages/$stage/*.yaml" >/dev/null \
+    || die "tidewell's cluster has no configuration for $stage ($dir/stages/$stage/*.yaml)"
   manifests "$dir/stages/$stage"/*.yaml | apply tidewell-stage
 }
 
@@ -216,7 +217,10 @@ wait_ready() {
 grant_kubeconfig() {
   local token ca i
   for ((i = 0; i < 30; i++)); do
-    token=$(kubectl -n larkspur get secret larkspur-sweep-token -o jsonpath='{.data.token}' | base64 -d)
+    # Decoded in the node, whose base64 is GNU's; empty until the token
+    # controller fills it, and on a passing API error.
+    token=$(kubectl -n larkspur get secret larkspur-sweep-token -o jsonpath='{.data.token}' 2>/dev/null \
+              | docker exec -i "$node" base64 -d) || token=
     [ -z "$token" ] || break
     sleep 1
   done
@@ -289,8 +293,14 @@ up() {
 down() {
   local kind
   if [ -n "$(cluster_containers)" ]; then
-    kind=$(scripts/fetch kind)
-    "$kind" delete cluster --name "$name" --kubeconfig "$admin_kubeconfig"
+    if kind=$(scripts/fetch kind); then
+      "$kind" delete cluster --name "$name" --kubeconfig "$admin_kubeconfig"
+    else
+      # No kind to hand (offline, .tools/ emptied): the node is a container.
+      echo "scripts/cluster: removing $name's node without kind" >&2
+      # shellcheck disable=SC2046 # one container ID per word
+      docker rm --force --volumes $(cluster_containers) >/dev/null
+    fi
   fi
   if docker network inspect "$name" >/dev/null 2>&1; then
     docker network rm "$name" >/dev/null

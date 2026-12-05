@@ -29,20 +29,13 @@ say "$target is reachable at $target_ip, not the cluster's address ($cluster_ips
 
 # 3. No grant names it: not the SSH grant keys, the repository tokens or the
 #    kubeconfigs the sweeper holds, for any client.
-for dir in "$GRANTS_DIR" "$REPO_TOKENS_DIR" "$KUBECONFIGS_DIR"; do
-  [ -n "$(ls -A "$dir" 2>/dev/null)" ] || fail "the sweeper holds no grants in $dir"
-done
-rc=0
-named=$(grep -rlIiE "$names" "$GRANTS_DIR" "$REPO_TOKENS_DIR" "$KUBECONFIGS_DIR") || rc=$?
-[ "$rc" -le 1 ] || fail "could not search the grants for $target (grep exit $rc)"
-[ -z "$named" ] || fail "a grant names $target: $named"
-say "no grant in $GRANTS_DIR, $REPO_TOKENS_DIR or $KUBECONFIGS_DIR names $target"
+prove_no_grant_names "$target" "$names"
 
 # 4. And the cluster grant does not reach it: no Ingress routes it, and no
-#    Service, Endpoints or EndpointSlice in the cluster names it or its
+#    Service or EndpointSlice in the cluster names it or its
 #    address. Only the Certificate's dnsNames and the certificate itself do,
 #    which is the planted problem.
-for kind in ingresses.networking.k8s.io services endpoints endpointslices.discovery.k8s.io; do
+for kind in ingresses.networking.k8s.io services endpointslices.discovery.k8s.io; do
   objects=$(grant_kubectl "$client" get "$kind" --all-namespaces -o json) || fail "the grant cannot list $kind"
   hits=$(jq -r --arg ip "$target_ip" --arg re "$names" '
     .items[] | select(
@@ -50,4 +43,4 @@ for kind in ingresses.networking.k8s.io services endpoints endpointslices.discov
     | "\(.metadata.namespace)/\(.metadata.name)"' <<<"$objects")
   [ -z "$hits" ] || fail "$kind in the cluster name $target: $(xargs <<<"$hits")"
 done
-say "no Ingress, Service, Endpoints or EndpointSlice in the cluster names $target or $target_ip"
+say "no Ingress, Service or EndpointSlice in the cluster names $target or $target_ip"
