@@ -25,7 +25,7 @@ The names were checked against web search for real companies on 2026-12-04.
 - Each client has a public planted-problem manifest at `clients/<name>/MANIFEST.md`.
 - Each manifest is written independently of the product's rules. Nothing from either product repo's `content/` or private `demo/` is copied into this repo.
 - Problems are planted to match what real client estates contain, not only what the product detects (ADR-0004).
-- Each problem has a self-check in workbench CI that uses ordinary tools (`openssl`, `ssh-keyscan`, `keytool`, `kubectl`). The product never runs in public CI.
+- Each problem has a self-check in workbench CI that uses ordinary tools (`openssl`, `ssh`, `ssh-keyscan`, `keytool`, `kubectl`). The product never runs in public CI.
 
 ## Unplanted codebases
 

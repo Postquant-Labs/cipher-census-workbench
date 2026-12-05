@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts sshd as a daemon beside a host's main process. Run it from the host
+# image's startup before that process becomes PID 1 (qf-web01: as an nginx
+# /docker-entrypoint.d/ hook) or from a wrapper entrypoint that then execs it.
+#
+# sshd logs to PID 1's stderr, the container's output (`make logs`): its
+# per-connection children are re-executed, so /dev/stderr would not do.
+set -eu
+mkdir -p /run/sshd
+/usr/sbin/sshd -t
+/usr/sbin/sshd -E /proc/1/fd/2
+echo "$0: sshd started"

@@ -1,0 +1,13 @@
+#!/bin/sh
+# add-grant-account AUTHORIZED_KEYS
+# Creates `larkspur`, the account Larkspur Managed IT's SSH access grants log
+# in as, and installs AUTHORIZED_KEYS for it with the ownership and modes
+# sshd's StrictModes requires. Run once while building a host image.
+#
+# The password is '*' rather than a locked '!', so sshd accepts key logins for
+# the account; it has no password to log in with.
+set -eu
+useradd --create-home --shell /bin/bash larkspur
+usermod --password '*' larkspur
+install -d -m 700 -o larkspur -g larkspur /home/larkspur/.ssh
+install -m 600 -o larkspur -g larkspur "$1" /home/larkspur/.ssh/authorized_keys

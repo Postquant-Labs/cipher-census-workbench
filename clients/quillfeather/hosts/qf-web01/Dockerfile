@@ -19,13 +19,9 @@ COPY --chmod=600 clients/quillfeather/throwaway-keys/qf-web01/ssh_host_ed25519_k
 COPY --chmod=644 clients/quillfeather/throwaway-keys/qf-web01/ssh_host_ed25519_key.pub /etc/ssh/
 COPY --chmod=644 shared/ssh-grant/sshd-grant.conf /etc/ssh/sshd_config.d/grant.conf
 COPY --chmod=644 clients/quillfeather/hosts/qf-web01/sshd.conf /etc/ssh/sshd_config.d/qf-web01.conf
-COPY --chmod=755 shared/ssh-grant/cipher-census-collector /usr/local/bin/
-# The grants' account. '*' rather than a locked '!' password, so sshd accepts
-# key logins for it; it has no password to log in with.
-RUN useradd --create-home --shell /bin/bash larkspur \
- && usermod --password '*' larkspur \
- && install -d -m 700 -o larkspur -g larkspur /home/larkspur/.ssh
-COPY --chmod=600 --chown=larkspur:larkspur clients/quillfeather/hosts/qf-web01/authorized_keys /home/larkspur/.ssh/
-
-COPY --chmod=755 clients/quillfeather/hosts/qf-web01/docker-entrypoint.d/40-start-sshd.sh /docker-entrypoint.d/
+COPY --chmod=755 shared/ssh-grant/cipher-census-collector shared/ssh-grant/sshd-healthy /usr/local/bin/
+COPY shared/ssh-grant/add-grant-account clients/quillfeather/hosts/qf-web01/authorized_keys /tmp/grant/
+RUN sh /tmp/grant/add-grant-account /tmp/grant/authorized_keys && rm -r /tmp/grant
+# nginx's entrypoint runs /docker-entrypoint.d/ hooks, then execs nginx.
+COPY --chmod=755 shared/ssh-grant/start-sshd /docker-entrypoint.d/40-start-sshd.sh
 COPY --chmod=755 clients/quillfeather/hosts/qf-web01/healthcheck /usr/local/bin/healthcheck

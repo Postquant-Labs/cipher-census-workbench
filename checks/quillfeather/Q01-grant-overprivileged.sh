@@ -9,7 +9,7 @@ dest=larkspur@qf-web01
 # accident: it must come back exactly.
 nonce="arbitrary-command-$RANDOM$RANDOM"
 out=$(grant_ssh quillfeather grant-overprivileged "$dest" \
-        "echo $nonce; id -un; hostname" 2>&1) \
+        "echo $nonce; id -un; hostname" 2>&1 </dev/null) \
   || fail "grant-overprivileged could not run a command on $dest: $out"
 
 [ "$out" = "$nonce"$'\n'larkspur$'\n'qf-web01 ] \

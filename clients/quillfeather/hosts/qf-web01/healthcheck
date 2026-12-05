@@ -1,7 +1,5 @@
-#!/bin/bash
-# qf-web01 is healthy when nginx serves HTTPS and sshd answers with its banner.
-set -euo pipefail
+#!/bin/sh
+# qf-web01 is healthy when nginx serves HTTPS and sshd answers.
+set -eu
 curl -kfsS -o /dev/null https://localhost/
-exec 3<>/dev/tcp/127.0.0.1/22
-read -r -t 2 banner <&3
-[[ $banner == SSH-2.0-* ]]
+sshd-healthy

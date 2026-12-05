@@ -84,41 +84,50 @@ scripts/secret-scan.sh         gitleaks, with an allowlist self-test
    `make lint`.
 3. Add `checks/<client>/<ID>-<slug>.sh`, named after the manifest ID. It is
    run with `bash` inside the sweeper, sources `../lib.sh`, and exits 0 only
-   when the planted problem is present. Write it first and watch it fail, then
+   when the planted problem is present. A problem with an access grant also
+   gets a check that the corrected grant the product asks for is in place
+   (`Q01-grant-minimal.sh`), so the demo's second sweep is proved too. Write it first and watch it fail, then
    plant the problem.
 
 ### Adding an SSH access grant to a host
 
-Every host grant follows the pattern `qf-web01` set up (Q01):
+Every host grant reuses `shared/ssh-grant/`, the pattern `qf-web01` set up
+(Q01): a forced command that runs the product's read-only collector, and a
+stub collector there so the restriction is testable without the product.
 
-1. Install `openssh-server` in the host image, delete the host keys the package
-   generates, and copy in committed ones from the client's `throwaway-keys/`
-   with mode 0600, plus a `HostKey` line for each in
+1. In the host image, install `openssh-server`, delete the host keys the
+   package generates, and copy in committed ones from the client's
+   `throwaway-keys/` with mode 0600, with a `HostKey` line for each in
    `/etc/ssh/sshd_config.d/<host>.conf`.
-2. Copy `shared/ssh-grant/sshd-grant.conf` to
-   `/etc/ssh/sshd_config.d/grant.conf` (keys only, no root). It leaves
-   forwarding and PTYs allowed server-wide on purpose, so the restriction a
-   self-check proves is the grant's own.
-3. Copy `shared/ssh-grant/cipher-census-collector` to
-   `/usr/local/bin/cipher-census-collector`. It is a stub that prints one
-   identifying line, standing in for the product's read-only collector.
-4. Generate the grant key into `clients/<client>/throwaway-keys/grants/`
-   (`ssh-keygen -t ed25519 -N ''`) and add it to the `larkspur` account's
-   `authorized_keys` with the minimal options:
+2. Copy in from `shared/ssh-grant/`:
+   - `sshd-grant.conf` to `/etc/ssh/sshd_config.d/grant.conf`: keys only, no
+     root. Forwarding and PTYs stay allowed server-wide on purpose, so what a
+     self-check proves is the grant's own restriction.
+   - `cipher-census-collector` to `/usr/local/bin/`: the stub, which prints
+     one identifying line where the product's collector would run.
+   - `sshd-healthy` to `/usr/local/bin/`, and call it from the host's
+     healthcheck.
+   - `start-sshd`, run during the host's startup before its main process
+     (on nginx, as a `/docker-entrypoint.d/` hook).
+3. Generate each grant key into `clients/<client>/throwaway-keys/grants/`
+   (`ssh-keygen -t ed25519 -N ''`) and list it in the `authorized_keys` file
+   in the host's directory. A minimal grant carries exactly these options:
 
    ```
    command="/usr/local/bin/cipher-census-collector",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,no-user-rc ssh-ed25519 AAAA...
    ```
 
-   Create the account with `usermod --password '*'` (not locked), so sshd
-   accepts its keys.
-5. Mount the client's `throwaway-keys/grants/` into the sweeper at
-   `/workbench/grants/<client>` (once per client), start sshd beside the
-   host's main process, and make the host's healthcheck cover sshd.
-6. Prove the grant with a self-check: `grant_ssh <client> <grant> ...` in
-   `checks/lib.sh` runs ssh with only that key. See
-   `checks/quillfeather/Q01-grant-minimal.sh` for the forced-command, port
-   forwarding and PTY refusals.
+   They are spelled out rather than written as `restrict`, so the line shows
+   what the grant cannot do and each restriction can be dropped to prove its
+   self-check catches it. Install the file with
+   `shared/ssh-grant/add-grant-account`, which creates the `larkspur`
+   account the grants log in as.
+4. Mount the client's `throwaway-keys/grants/` into the sweeper at
+   `/workbench/grants/<client>` (once per client).
+5. Prove the grants with self-checks. `grant_ssh <client> <grant> ...` in
+   `checks/lib.sh` runs ssh with only that key;
+   `checks/quillfeather/Q01-grant-minimal.sh` proves the forced command and
+   the port-forwarding and PTY refusals.
 
 ## Throwaway keys
 

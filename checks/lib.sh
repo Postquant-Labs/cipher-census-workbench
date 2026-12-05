@@ -2,7 +2,8 @@
 #
 # A self-check proves that one planted problem is present, using ordinary tools
 # and never the product. It exits 0 when the problem is present and non-zero
-# when it is not.
+# when it is not. For a problem with an access grant, a second self-check
+# proves the corrected grant the product asks for is in place and restricted.
 #
 # Sourcing this file turns on `set -euo pipefail` for the check, so any
 # unexpected error fails it.

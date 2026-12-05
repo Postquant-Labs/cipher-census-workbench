@@ -2,7 +2,8 @@
 # Runs the self-checks, from inside the sweeper (`make check`).
 #
 # Self-checks live at checks/<client>/<manifest-id>-<slug>.sh, one per planted
-# problem. Pass manifest IDs or prefixes (e.g. Q02 H03) to run only those.
+# problem (plus, for a problem with an access grant, one proving the corrected
+# grant is in place). Pass manifest IDs or prefixes (e.g. Q02 H03) to run only those.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

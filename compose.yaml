@@ -5,7 +5,8 @@
 #   the `workbench` network. Its public `.test` names are network aliases, so
 #   they resolve inside the network and nothing on the host machine is edited.
 # - Hosts are built from clients/<client>/hosts/<host>/ with the repo root as
-#   build context, so they can copy that client's throwaway-keys/.
+#   build context, so they can copy that client's throwaway-keys/ and the
+#   shared/ files (shared/ssh-grant/ for SSH access grants).
 # - No ports are published to the host machine; everything is reached from the
 #   sweeper.
 # - Each host has a healthcheck, so `make up` (compose --wait) returns only
