@@ -1,0 +1,59 @@
+# Workbench design
+
+Decisions from the design session on 2026-12-04. Terms are defined in `GLOSSARY.md`. Decisions that are hard to reverse have ADRs in `docs/adr/`.
+
+## Purpose and target
+
+The workbench is real, running software and real codebases belonging to fictional clients, with planted problems. The licensed cipher-census product is demonstrated against it in public.
+
+- It targets the Rust product's access-grant model (ADR-0001).
+- Grant types the product marks as "next", such as the AWS read-only role, are left out.
+
+## Cast
+
+| Role | Name | Shape | Grants | Stages |
+|---|---|---|---|---|
+| Service provider | Larkspur Managed IT | Runs the clients' systems and operates the product | n/a | n/a |
+| Fictional client | Tidewell Scheduling | Kubernetes SaaS (`kind`, ingress-nginx, cert-manager, Go and Node services) | `get`/`list` service account with `--discover`; repo token | baseline → mid-migration → migrated |
+| Fictional client | Harrow & Vale Logistics | Legacy host estate (containers running sshd, Tomcat and Postfix; Java and C# repos) | Forced-command SSH key; repo token | baseline → mid-migration → migrated |
+| Fictional client | Quillfeather Florist | One web host and a Python shop | An over-privileged SSH key (refused), then a minimal one; repo token | Single stage |
+
+The names were checked against web search for real companies on 2026-12-04.
+
+## Planted problems
+
+- Each client has a public planted-problem manifest at `clients/<name>/MANIFEST.md`.
+- Each manifest is written independently of the product's rules. Nothing from either product repo's `content/` or private `demo/` is copied into this repo.
+- Problems are planted to match what real client estates contain, not only what the product detects (ADR-0004).
+- Each problem has a self-check in workbench CI that uses ordinary tools (`openssl`, `ssh-keyscan`, `keytool`, `kubectl`). The product never runs in public CI.
+
+## Unplanted codebases
+
+These are fetched by a script, pinned to a commit SHA, and never vendored. Each one belongs to one fictional client, as every repository does in the product's model:
+
+- **dexidp/dex** (Go, Apache-2.0), owned by Tidewell Scheduling as the SSO in front of its cluster: a real identity service with RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, and go-jose in `go.mod`.
+- **panva/node-oidc-provider** (Node, MIT), owned by Harrow & Vale Logistics as the login for its customer portal: RS*, ES256, EdDSA and ECDH-ES. Its ML-DSA code is a post-quantum negative control.
+
+## Running it
+
+- Bring-up is local and one command: `make up`, `make stage CLIENT=<name> STAGE=<stage>`, `make reset`, `make down`. The prerequisites are Docker, `kind` and `kubectl`.
+- A Forgejo forge holds the clients' codebases, with one organization per client. Sweeps use repository-token grants against it.
+- Stages only move forward:
+  - For repos, a stage is commits pushed to the forge in order.
+  - For the cluster and hosts, a stage is re-applied config.
+  - `make reset` returns everything to `baseline` and empties the forge. Each demo run starts with a fresh ledger directory.
+- Sweeps run from the **sweeper**, a container on the workbench's network with the licensed binary bind-mounted in.
+  - Hostnames use the `.test` domain and resolve inside that network.
+  - Nothing on the presenter's machine is edited.
+- All throwaway keys and certificates are committed (ADR-0002).
+- A hosted, always-on copy may come later, as a separate decision.
+
+## Demos and published reports
+
+- Live demos are run by the presenter. Licensees can also run the workbench to evaluate the product.
+- Published reports are committed to this repo. They show findings, the CBOM, the ledger and trends in full, but only a sample of the fix recipes (ADR-0003). This needs a product render mode, tracked in Postquant-Labs/cipher-census-rust#33.
+- A false-positive demo will be chosen after the first real sweep, from a finding the product actually reports.
+
+## License
+
+The workbench is MIT. The cipher-census product is licensed separately and is not included.
