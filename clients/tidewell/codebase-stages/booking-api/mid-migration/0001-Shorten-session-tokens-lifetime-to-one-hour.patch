@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tidewell Scheduling <it@tidewell.test>
+Date: Fri, 11 Dec 2026 09:00:00 +0000
+Subject: [PATCH 1/2] Shorten session tokens' lifetime to one hour
+
+Session tokens are signed with RS256, and neither jsonwebtoken nor go-jose
+(which notify-svc verifies them with) offers a post-quantum signature yet, so
+the algorithm cannot change. Meanwhile a token is good for an hour rather
+than a day, so a leaked or forged one is useful for far less time.
+---
+ src/auth/tokens.js | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/auth/tokens.js b/src/auth/tokens.js
+index fe53296e62feb939a872c632854b08d9ceabdade..3b339bc2666ecebd2a54ef8541507c0cc244f8cb 100644
+--- a/src/auth/tokens.js
++++ b/src/auth/tokens.js
+@@ -12,8 +12,8 @@ const config = require('../config');
+ // yet, so tokens stay RS256 until one does.
+ const ALGORITHM = 'RS256';
+ 
+-// How long a session token is good for.
+-const LIFETIME = '24h';
++// How long a session token is good for: an hour while they are RS256.
++const LIFETIME = '1h';
+ 
+ function issue(account) {
+   return jwt.sign({ name: account.name, roles: account.roles }, config.privateKey, {

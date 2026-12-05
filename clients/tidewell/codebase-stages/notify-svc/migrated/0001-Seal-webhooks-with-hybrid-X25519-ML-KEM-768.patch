@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tidewell Scheduling <it@tidewell.test>
+Date: Fri, 18 Dec 2026 09:00:00 +0000
+Subject: [PATCH] Seal webhooks with hybrid X25519 + ML-KEM-768
+
+Webhook payloads were encrypted with a key agreed by ECDH on P-256, which a
+quantum computer could recover from a recorded envelope. Seal now agrees one
+secret with X25519 and encapsulates another with ML-KEM-768 (Go's
+crypto/mlkem), and derives the payload key from both, so a payload stays
+secret while either holds.
+
+Subscribers register a new key, an X25519 public key followed by an
+ML-KEM-768 encapsulation key, and their libraries open the new scheme,
+X25519MLKEM768+HKDF-SHA256+A256GCM.
+---
+ internal/webhook/seal.go | 53 ++++++++++++++++++++++++++--------------
+ 1 file changed, 34 insertions(+), 19 deletions(-)
+
+diff --git a/internal/webhook/seal.go b/internal/webhook/seal.go
+index bf5fb8e322bbf20fb08cc3a1476188a21195066a..843043c9809167c84d26d5502de138712ba1030a 100644
+--- a/internal/webhook/seal.go
++++ b/internal/webhook/seal.go
+@@ -8,6 +8,7 @@ import (
+ 	"crypto/cipher"
+ 	"crypto/ecdh"
+ 	"crypto/hkdf"
++	"crypto/mlkem"
+ 	"crypto/rand"
+ 	"crypto/sha256"
+ 	"fmt"
+@@ -15,36 +16,43 @@ import (
+ 
+ // Scheme names how an Envelope is sealed. Subscribers' libraries check it
+ // before they open one.
+-const Scheme = "ECDH-P256+HKDF-SHA256+A256GCM"
++const Scheme = "X25519MLKEM768+HKDF-SHA256+A256GCM"
+ 
+ // RecipientKey is a subscriber's public key, registered with its endpoint.
+ type RecipientKey struct {
+-	ECDH *ecdh.PublicKey
++	X25519 *ecdh.PublicKey
++	MLKEM  *mlkem.EncapsulationKey768
+ }
+ 
+ // Envelope is what a subscriber receives, as JSON.
+ type Envelope struct {
+-	Scheme     string `json:"scheme"`
+-	Ephemeral  []byte `json:"ephemeral"` // the one-time public key
+-	Nonce      []byte `json:"nonce"`
+-	Ciphertext []byte `json:"ciphertext"` // the payload, AES-256-GCM
++	Scheme        string `json:"scheme"`
++	Ephemeral     []byte `json:"ephemeral"`      // the one-time X25519 public key
++	KEMCiphertext []byte `json:"kem_ciphertext"` // the ML-KEM-768 encapsulation
++	Nonce         []byte `json:"nonce"`
++	Ciphertext    []byte `json:"ciphertext"` // the payload, AES-256-GCM
+ }
+ 
+-// Seal encrypts payload to the subscriber's key. A one-time key pair agrees a
+-// secret with the subscriber's key (ECDH), HKDF derives an AES-256-GCM key
+-// from it, and the payload is sealed with that. The subscriber agrees the
+-// same secret from the one-time public key and its own private key.
++// Seal encrypts payload to the subscriber's key with a hybrid KEM (see below).
+ func Seal(to RecipientKey, payload []byte) (*Envelope, error) {
+-	ephemeral, err := ecdh.P256().GenerateKey(rand.Reader)
++	ephemeral, err := ecdh.X25519().GenerateKey(rand.Reader)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	secret, err := ephemeral.ECDH(to.ECDH)
++	classical, err := ephemeral.ECDH(to.X25519)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("agreeing a key: %w", err)
+ 	}
+-	env := &Envelope{Scheme: Scheme, Ephemeral: ephemeral.PublicKey().Bytes()}
+-	key, err := hkdf.Key(sha256.New, secret, env.Ephemeral, Scheme, 32)
++	pq, kemCiphertext := to.MLKEM.Encapsulate()
++	env := &Envelope{Scheme: Scheme, Ephemeral: ephemeral.PublicKey().Bytes(), KEMCiphertext: kemCiphertext}
++	// A one-time X25519 key pair agrees one secret with the subscriber's
++	// X25519 key, and ML-KEM-768 encapsulates another to its ML-KEM key. HKDF
++	// derives the AES-256-GCM key from both, bound to this envelope's
++	// encapsulation and one-time key, so the payload stays secret while either
++	// X25519 or ML-KEM-768 holds.
++	secret := append(pq, classical...)
++	salt := append(append([]byte{}, env.KEMCiphertext...), env.Ephemeral...)
++	key, err := hkdf.Key(sha256.New, secret, salt, Scheme, 32)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -70,12 +78,19 @@ func seal(env *Envelope, key, payload []byte) error {
+ 	return nil
+ }
+ 
+-// ParseRecipientKey parses the key a subscriber registers: a P-256 public
+-// key, as an uncompressed point (65 bytes).
++// ParseRecipientKey parses the key a subscriber registers: an X25519 public
++// key (32 bytes) followed by an ML-KEM-768 encapsulation key (1184 bytes).
+ func ParseRecipientKey(b []byte) (RecipientKey, error) {
+-	k, err := ecdh.P256().NewPublicKey(b)
++	if len(b) != 32+mlkem.EncapsulationKeySize768 {
++		return RecipientKey{}, fmt.Errorf("a recipient key is %d bytes, not %d", 32+mlkem.EncapsulationKeySize768, len(b))
++	}
++	x, err := ecdh.X25519().NewPublicKey(b[:32])
++	if err != nil {
++		return RecipientKey{}, fmt.Errorf("not an X25519 public key: %w", err)
++	}
++	ek, err := mlkem.NewEncapsulationKey768(b[32:])
+ 	if err != nil {
+-		return RecipientKey{}, fmt.Errorf("not a P-256 public key: %w", err)
++		return RecipientKey{}, fmt.Errorf("not an ML-KEM-768 encapsulation key: %w", err)
+ 	}
+-	return RecipientKey{ECDH: k}, nil
++	return RecipientKey{X25519: x, MLKEM: ek}, nil
+ }

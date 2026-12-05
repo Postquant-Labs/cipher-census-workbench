@@ -2,25 +2,38 @@
 # stage-apply STAGE: Tidewell Scheduling's client-level stage hook
 # (scripts/stage). Runs on the presenter's machine, with COMPOSE and PROJECT
 # set, once per stage moved through, in order; on `make reset`, once as
-# `stage-apply baseline`.
+# `stage-apply baseline`, after the forge has been emptied and seeded again.
 #
-# It applies STAGE's cluster configuration,
+# It brings the client's codebases on the forge (booking-api, notify-svc) to
+# STAGE: forge-seed pushes that stage's commits, from
+# clients/tidewell/codebase-stages/<repo>/<stage>/, on top of the previous
+# stage's, never forced (forge/forge-seed, stage_codebase).
+#   T01 - booking-api's session tokens last 1h rather than 24h from
+#         mid-migration on.
+#   T07 - booking-api's committed development key goes at mid-migration.
+#   T02 - notify-svc seals webhooks with hybrid X25519 + ML-KEM-768 at
+#         migrated.
+# Then it applies STAGE's cluster configuration,
 # clients/tidewell/cluster/stages/<stage>/ (scripts/cluster stage): every
 # field that changes between stages, at that stage's values.
-#   T03, T04 - ingress-nginx's TLS groups for app.tidewell.test.
+#   T03, T04 - ingress-nginx's TLS groups for app.tidewell.test gain
+#              X25519MLKEM768 from mid-migration on.
 #
-# stage-apply --check STAGE succeeds only if STAGE is built. Only baseline is,
-# so far: the later stages come with Tidewell's codebases (booking-api,
-# notify-svc), so `make stage` refuses them before recording anything.
+# stage-apply --check STAGE succeeds if STAGE can be applied: a stage whose
+# cluster configuration, clients/tidewell/cluster/stages/<stage>/, exists.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
 if [ "${1-}" = --check ]; then
   [ $# -eq 2 ] || { echo "usage: stage-apply --check STAGE" >&2; exit 2; }
   [ -d "$here/cluster/stages/$2" ] && exit 0
-  echo "tidewell's $2 stage is not built yet: only baseline is, and its later stages come with Tidewell's codebases" >&2
+  echo "tidewell's cluster has no configuration for $2 ($here/cluster/stages/$2/)" >&2
   exit 1
 fi
 
 [ $# -eq 1 ] || { echo "usage: stage-apply STAGE" >&2; exit 2; }
+[ -n "${COMPOSE-}" ] || { echo "stage-apply: COMPOSE is not set" >&2; exit 2; }
+
+# shellcheck disable=SC2086 # COMPOSE is a command line
+$COMPOSE exec -T forge forge-seed --stage tidewell "$1"
 exec "$here/../../scripts/cluster" stage "$1"

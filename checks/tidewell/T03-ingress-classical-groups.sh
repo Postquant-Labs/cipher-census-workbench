@@ -1,7 +1,7 @@
 # T03: ingress-nginx's TLS groups are classical only (X25519, P-256) at
 # baseline: its ConfigMap's ssl-ecdh-curve, read through the grant. T04 is
 # what the endpoint then negotiates. From mid-migration on X25519MLKEM768 is
-# added first; those stages are not built yet.
+# added first, ahead of the classical groups, which stay.
 # See clients/tidewell/MANIFEST.md.
 source "$(dirname "$0")/../lib.sh"
 
@@ -25,7 +25,9 @@ case $stage in
     say "ingress-nginx/ingress-nginx-controller ssl-ecdh-curve: $curve (classical only)"
     ;;
   mid-migration | migrated)
-    fail "tidewell's $stage is not built yet, so T03 has nothing to check at it"
+    [ "$curve" = X25519MLKEM768:X25519:prime256v1 ] \
+      || fail "ingress-nginx's ssl-ecdh-curve is '$curve', not X25519MLKEM768:X25519:prime256v1"
+    say "ingress-nginx/ingress-nginx-controller ssl-ecdh-curve: $curve (hybrid first)"
     ;;
   *) fail "unknown stage for tidewell: $stage" ;;
 esac

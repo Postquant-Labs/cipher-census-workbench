@@ -1,0 +1,18 @@
+{
+  "name": "@tidewell/booking-api",
+  "version": "3.8.1",
+  "private": true,
+  "description": "Tidewell Scheduling's booking API: appointments, and the session tokens the web app signs in with",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "jsonwebtoken": "9.0.2"
+  }
+}

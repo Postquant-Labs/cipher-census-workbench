@@ -1,0 +1,13 @@
+# The head of each Tidewell codebase's `main` on the forge at each stage,
+# stages in order: <repo> <stage> <sha>. Read by clone_staged_codebase
+# (checks/lib.sh). The baseline is forge-seed's commit of
+# clients/tidewell/codebases/<repo>/; each later head adds that stage's
+# commits from clients/tidewell/codebase-stages/<repo>/<stage>/. Their authors
+# and dates are fixed, so these are the same on every machine: change a
+# codebase or a stage's commits, and its heads here change with it.
+booking-api baseline 6a26b60deb5e22750b530cc1c9c8d5b29a78306e
+booking-api mid-migration 7c6a9eb3b05e1c735cf94454a4f361783dd84262
+booking-api migrated 7c6a9eb3b05e1c735cf94454a4f361783dd84262
+notify-svc baseline 2639fc3bc017adb2b97446bc0d4c19041d0af71a
+notify-svc mid-migration 2639fc3bc017adb2b97446bc0d4c19041d0af71a
+notify-svc migrated 0efa40e6a6c7a83b25751af39549233b7390bd14

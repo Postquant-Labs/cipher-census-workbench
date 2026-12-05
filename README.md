@@ -63,12 +63,12 @@ example in another git worktree). Tidewell's kind cluster is named after it,
 `<name>-tidewell`.
 
 CI (`.github/workflows/ci.yml`) runs `make lint` and `make up && make check`
-on every pull request and push to `main`, walks Harrow & Vale through its
-stages with `make check` at each (bringing it up again at `mid-migration`, to
-prove the stage survives `make up`), checks that going back is refused, that
-Tidewell's unbuilt stages are refused and leave it at baseline, and that
-`make reset` restores baseline and leaves the forge as it was first seeded,
-then runs `make down`.
+on every pull request and push to `main`, walks Harrow & Vale and then
+Tidewell through their stages with `make check` at each (bringing the
+workbench up again at `mid-migration`, to prove the stage survives
+`make up`), checks that going back is refused, and that `make reset`
+restores baseline and leaves the forge as it was first seeded, then runs
+`make down`.
 
 ### Stages
 
@@ -82,10 +82,7 @@ show. A freshly brought-up workbench has every client at `baseline`.
   is refused, naming `make reset`. Asking for the current stage re-applies it.
 - `make reset` returns every client to `baseline`.
 - Quillfeather Florist has a single stage: `STAGE=baseline` changes nothing,
-  and any other stage is refused. Tidewell Scheduling's cluster is staged,
-  but only `baseline` is built so far: `STAGE=baseline` re-applies it, and
-  `mid-migration` and `migrated` are refused before anything is recorded, so
-  it stays at baseline. They come with Tidewell's codebases.
+  and any other stage is refused.
 - `make reset` also empties the forge (every organization's repositories are
   deleted) and seeds
   it again, so it holds only the baselines and none of the commits stages
@@ -124,14 +121,17 @@ is reachable, serves that key, and is named in and reached by no grant.
 | Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05 |
 | Harrow & Vale Logistics | `harrow-vale/dispatch` (Java), staged | H06, H09 |
 | Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
+| Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07 |
+| Tidewell Scheduling | `tidewell/notify-svc` (Go), staged | T02, T08 |
 
 The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
 provider's, and holds every client's codebases.
 
-Tidewell Scheduling's codebases (booking-api, notify-svc), its later stages
-and the unplanted codebases are not built yet; the manifests and
-`docs/design.md` describe what is planned. Until then, placeholders answer
-for booking-api and notify-svc in the cluster.
+The unplanted codebases are not built yet; `docs/design.md` describes what
+is planned. Tidewell's booking-api and notify-svc are on the forge, where
+their planted problems are; in the cluster, placeholders answer in their
+place (notify-svc's holding the `notify-mtls` Secret, T06), since the
+cluster's planted problems are in the ingress and its Secrets.
 
 ### Tidewell's cluster
 
@@ -186,8 +186,12 @@ and fails if its node, its network or its admin kubeconfig is left.
   its fields and drops any field it no longer lists, and re-applying the base
   or the upstream manifests leaves them alone. `clients/tidewell/stage-apply`
   (the client's stage hook) applies it on `make stage` and `make reset`, and
-  `make up` applies the recorded stage's. Only `baseline` exists so far, so
-  the hook's `--check` refuses the others before `make stage` records them.
+  `make up` applies the recorded stage's. From `mid-migration` on,
+  `ssl-ecdh-curve` puts `X25519MLKEM768` first (T03), so
+  `app.tidewell.test` negotiates hybrid key exchange (T04). The hook also
+  pushes the stage's commits to Tidewell's codebases on the forge (see "A
+  codebase that changes between stages"), and its `--check` refuses a stage
+  with no directory here before `make stage` records anything.
 
 To add a stage to the cluster: add `clients/tidewell/cluster/stages/<stage>/`
 with the whole of the stage-dependent configuration (to put
@@ -298,7 +302,8 @@ into a baseline commit like this; they need pushing at their own SHAs.
 
 On the forge, a stage is commits pushed in order on top of the previous
 stage's, never forced, so finding IDs stay stable and the ledger shows real
-resolved and new findings (`harrow-vale/dispatch` and `harrow-vale/portal`).
+resolved and new findings (`harrow-vale/dispatch` and `harrow-vale/portal`,
+`tidewell/booking-api` and `tidewell/notify-svc`).
 
 1. The baseline is `clients/<client>/codebases/<repo>/`, as for any codebase.
 2. Each stage's commits are `git format-patch` files in
@@ -310,7 +315,10 @@ resolved and new findings (`harrow-vale/dispatch` and `harrow-vale/portal`).
    Make one from a scratch clone at the previous stage's head with
    `git format-patch --full-index --no-binary --no-signature --zero-commit`:
    `--no-binary` keeps a deleted keystore's bytes out of the patch (git
-   applies the deletion from the full index line).
+   applies the deletion from the full index line). A deleted text key (a
+   PEM file) needs marking binary in the scratch clone first
+   (`*.pem binary` in `.git/info/attributes`), or its text lands in the
+   patch, outside `throwaway-keys/` (Tidewell's booking-api, T07).
 3. The client's `stage-apply` hook runs
    `$COMPOSE exec -T forge forge-seed --stage <client> "$1"`
    (`clients/harrow-vale/stage-apply`). forge-seed rebuilds the stage's head
@@ -392,7 +400,8 @@ both.
   `make reset` it runs once as `stage-apply baseline` and must return what it
   changed to baseline; by then the forge has already been emptied and seeded
   again. Harrow & Vale's pushes its codebases' stage commits (see "A codebase
-  that changes between stages"). Before recording anything, `make stage` also
+  that changes between stages"); Tidewell's does that, then applies its
+  cluster's stage. Before recording anything, `make stage` also
   runs it as `stage-apply --check <stage>` for each stage it would move
   through; the hook exits 0 if it can apply that stage, and otherwise prints
   why and fails, and the stage is refused, unrecorded. Every hook must

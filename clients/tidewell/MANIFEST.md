@@ -45,4 +45,9 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T06: the `notify-mtls` Secret
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
 
-T01, T02, T07 and T08 come with Tidewell's codebases, and every problem's later stages with them.
+Through the repository token, on the codebases as cloned from the forge at the head the stage says (`codebase-heads`):
+- the grant: `grant-repo-token.sh` (clones `booking-api` and `notify-svc`, lists only those, refused a push)
+- T01: `booking-api/src/auth/tokens.js` signs with RS256, and the lifetime on the same line is `24h`, then `1h`
+- T02: `notify-svc/internal/webhook/seal.go`, `Seal`: ECDH P-256, then X25519 + ML-KEM-768 at the same place
+- T07: `booking-api/config/dev-jwt.pem` is the committed RSA-2048 key, then gone from the head
+- T08: go-jose in `notify-svc/go.mod`

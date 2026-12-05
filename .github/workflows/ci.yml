@@ -46,18 +46,24 @@ jobs:
           fi
           cat "$RUNNER_TEMP/back.err"
           grep -q 'make reset' "$RUNNER_TEMP/back.err"
-      # Only Tidewell's baseline is built: re-applying it works, and a later
-      # stage is refused before anything is recorded.
-      - name: Tidewell re-applies baseline and refuses its unbuilt stages
+      # Walk Tidewell through its stages, checking each: its codebases on the
+      # forge and its cluster's ingress move together.
+      - name: Stage tidewell to mid-migration and check
+        run: make stage CLIENT=tidewell STAGE=mid-migration && make check
+      # Bringing the workbench up again re-applies the cluster's recorded
+      # stage and keeps the codebases' stage commits.
+      - name: Bring up again at tidewell mid-migration and check
+        run: make up && make check
+      - name: Stage tidewell to migrated and check
+        run: make stage CLIENT=tidewell STAGE=migrated && make check
+      - name: Going back is refused for tidewell too
         run: |
-          make stage CLIENT=tidewell STAGE=baseline
           if make stage CLIENT=tidewell STAGE=mid-migration 2> "$RUNNER_TEMP/tw.err"; then
-            echo "tidewell's mid-migration was not refused"; exit 1
+            echo "going back to mid-migration was not refused"; exit 1
           fi
           cat "$RUNNER_TEMP/tw.err"
-          grep -q 'not built yet' "$RUNNER_TEMP/tw.err"
-          make --no-print-directory stage | grep -E '^tidewell +baseline '
-          make check ONLY="T grant"
+          grep -q 'make reset' "$RUNNER_TEMP/tw.err"
+          make --no-print-directory stage | grep -E '^tidewell +migrated'
       # make reset empties the forge and seeds it again: it is as first seeded
       # (the self-checks also prove no later stage's commit is left on it).
       - name: Reset to baseline and check

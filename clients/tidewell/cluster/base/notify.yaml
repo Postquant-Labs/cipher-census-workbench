@@ -2,8 +2,9 @@
 # Secret (T06: an ECDSA P-256 key, loaded by scripts/cluster from
 # throwaway-keys/cluster/notify-mtls.*).
 #
-# Until the Tidewell codebases ticket builds notify-svc (Go), a placeholder
-# runs in its place, holding the Secret where the service will.
+# notify-svc's code (Go) is on the forge, as tidewell/notify-svc, where its
+# planted problems are (T02, T08). Here a placeholder runs in its place,
+# holding the Secret where the service reads it (/etc/notify-mtls).
 apiVersion: v1
 kind: ConfigMap
 metadata:

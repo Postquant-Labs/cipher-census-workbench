@@ -14,6 +14,12 @@ from the public key or certificate) stay stable across runs and stages
 `scripts/cluster` loads the `cluster/` files into the cluster as
 `kubernetes.io/tls` Secrets when it brings the cluster up.
 
+`booking-api/dev-jwt.pem` is committed to the `tidewell/booking-api` codebase
+on the forge at baseline. Its deletion at `mid-migration`
+(`codebase-stages/booking-api/mid-migration/`) is a patch made with `*.pem`
+marked binary, so the key's text is not in the patch: git deletes the file
+by its full index line.
+
 | Path | What | Used by | Planted problem |
 |---|---|---|---|
 | `cluster/tidewell-ca.key`, `cluster/tidewell-ca.crt` | RSA-2048 key and its self-signed CA certificate, "Tidewell Scheduling Internal CA", valid to 2036 | Secret `cert-manager/tidewell-ca`, the `tidewell-ca` ClusterIssuer's CA | T05 (the issuer) |
@@ -21,6 +27,7 @@ from the public key or certificate) stay stable across runs and stages
 | `cluster/notify-mtls.key`, `cluster/notify-mtls.crt` | ECDSA P-256 key and its certificate, signed by the CA, for `notify-svc.notify.svc`, valid to 2036 | Secret `notify/notify-mtls`, mounted by notify-svc | T06 |
 | `cluster/pq.tidewell.test.key`, `cluster/pq.tidewell.test.crt` | ECDSA P-256 key and its certificate, signed by the CA, for `pq.tidewell.test`, valid to 2036 | Secret `edge/pq-tls`, served by pq-edge | none (T10 is its key exchange) |
 | `tw-billing01/legacy-billing.tidewell.test.key`, `tw-billing01/legacy-billing.tidewell.test.crt` | RSA-2048 key and its self-signed certificate for `legacy-billing.tidewell.test`, valid to 2036 | `tw-billing01` nginx | none (T09's discovered target) |
+| `booking-api/dev-jwt.pem` | RSA-2048 private key (PKCS#8 PEM), public key SHA-256 `b0:ed:2f:68:c7:68:4b:ea:14:26:5b:bf:11:63:4d:48:da:4e:e4:95:a3:f2:4d:e0:04:77:6e:73:53:c3:87:ba` | the `booking-api` codebase's `config/dev-jwt.pem`, a symbolic link to it, which forge-seed commits as a file; deleted at `mid-migration` | T07 |
 
 **The ingress certificate and cert-manager.** cert-manager issues
 `app.tidewell.test`'s certificate (the `app-tls` Certificate in
@@ -71,6 +78,9 @@ openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 3650 \
   -keyout legacy-billing.tidewell.test.key -out legacy-billing.tidewell.test.crt \
   -subj "/O=Tidewell Scheduling/CN=legacy-billing.tidewell.test" \
   -addext "subjectAltName=DNS:legacy-billing.tidewell.test"
+
+cd ../booking-api
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out dev-jwt.pem
 ```
 
 The cluster's own keys (its Kubernetes CA, the API server's certificate,

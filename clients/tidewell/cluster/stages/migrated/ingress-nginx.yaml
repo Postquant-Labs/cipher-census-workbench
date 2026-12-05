@@ -1,0 +1,14 @@
+# Tidewell's cluster at migrated: the fields that change between stages, all
+# of them, at this stage's values (see stages/baseline/).
+#
+# T03 and T04: as at mid-migration. ingress-nginx's TLS groups put the hybrid
+# X25519MLKEM768 first, keeping X25519 and P-256 for clients that cannot do
+# it yet, so app.tidewell.test negotiates hybrid key exchange with any client
+# that offers it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+data:
+  ssl-ecdh-curve: X25519MLKEM768:X25519:prime256v1
