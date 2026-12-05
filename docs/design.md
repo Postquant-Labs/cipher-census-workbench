@@ -29,10 +29,10 @@ The names were checked against web search for real companies on 2026-12-04.
 
 ## Unplanted codebases
 
-These are fetched by a script, pinned to a commit SHA, and never vendored:
+These are fetched by a script, pinned to a commit SHA, and never vendored. Each one belongs to one fictional client, as every repository does in the product's model:
 
-- **dexidp/dex** (Go, Apache-2.0): a real identity service with RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, and go-jose in `go.mod`.
-- **panva/node-oidc-provider** (Node, MIT): RS*, ES256, EdDSA and ECDH-ES. Its ML-DSA code is a post-quantum negative control.
+- **dexidp/dex** (Go, Apache-2.0), owned by Tidewell Scheduling as the SSO in front of its cluster: a real identity service with RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, and go-jose in `go.mod`.
+- **panva/node-oidc-provider** (Node, MIT), owned by Harrow & Vale Logistics as the login for its customer portal: RS*, ES256, EdDSA and ECDH-ES. Its ML-DSA code is a post-quantum negative control.
 
 ## Running it
 
