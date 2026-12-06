@@ -48,7 +48,8 @@ make forge-state   # print the forge's users, orgs, repos, refs and tokens
 make down    # remove containers, networks, volumes and the cluster; fails if
              # any are left
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
-             # and proof no unplanted codebase is committed here
+             # skipping make sweep's census-out/ but failing if any of it is
+             # tracked, and proof no unplanted codebase is committed here
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census   # sweep with the product
              # (see "Sweeping with the product")
 make logs    # container logs, and the cluster's pods and events

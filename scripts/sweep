@@ -27,7 +27,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
-die() { printf 'scripts/sweep: %s\n' "$*" >&2; exit 2; }
+die() { printf 'scripts/sweep: %s\n' "$*" >&2; exit 1; }
 usage="usage: make sweep CLIENT=<client> [STAGE=<stage>] CENSUS_BIN=<path>"
 
 # The binary first: without it nothing else is looked at, so this fails
@@ -43,7 +43,7 @@ includes it). $usage"
 client=${1-}
 stage=${2-}
 [ -n "$client" ] || die "CLIENT is not set. $usage"
-[ -f "clients/$client/MANIFEST.md" ] || die "no client $client (one of: $(cd clients && ls -d */ | tr -d / | tr '\n' ' '))"
+[ -f "clients/$client/MANIFEST.md" ] || die "no client $client (one of: $(for m in clients/*/MANIFEST.md; do basename "$(dirname "$m")"; done | xargs))"
 shopt -s nullglob
 definitions=("clients/$client/sweeps/"*.yaml)
 shopt -u nullglob
@@ -54,14 +54,16 @@ read -ra compose <<<"$COMPOSE"
 "${compose[@]}" ps --status running --services 2>/dev/null | grep -qx sweeper \
   || die "the sweeper is not running: make up CENSUS_BIN=$bin first"
 
-# The client's name, as its definitions give it (they all give the same).
+# The client's name, as its definitions give it (they all give the same):
+# the name census progress and the hosts' forced commands use (ADR-0006).
 names=$(sed -n 's/^client: *//p' "${definitions[@]}" | sort -u)
 [ "$(wc -l <<<"$names")" -eq 1 ] && [ -n "$names" ] \
   || die "clients/$client/sweeps/ does not name one client: $(tr '\n' ';' <<<"$names")"
-name=$names
+client_name=$names
 
 # Each host an SSH grant reaches must run this census as its collector: the
-# stub, or another build, would refuse every grant.
+# stub, or another build, would refuse every grant. A grant's `ssh:` host is
+# its compose service's name (and hostname), so it is exec'd by that name.
 want=$( (command -v sha256sum >/dev/null && sha256sum "$bin" || shasum -a 256 "$bin") | cut -d' ' -f1)
 for host in $(sed -n 's/^ *- ssh: *\([^ #]*\).*/\1/p' "${definitions[@]}" | sort -u); do
   got=$("${compose[@]}" exec -T "$host" sha256sum /usr/local/bin/census 2>/dev/null | cut -d' ' -f1) || got=""
@@ -96,16 +98,17 @@ work=/var/lib/census-sweep
 # macOS's tar would add an AppleDouble file (._<name>) for each file with
 # extended attributes, which would land in the ledger.
 export COPYFILE_DISABLE=1
-echo "== sweeping $client ($name) at $stage, from the sweeper"
+echo "== sweeping $client ($client_name) at $stage, from the sweeper"
 tar -C "$tmp/in" -cf - . \
   | "${compose[@]}" exec -T sweeper sh -c "rm -rf $work && mkdir -p $work && tar --warning=no-unknown-keyword -C $work -xf - \
       && install -m 755 $work/census /usr/local/bin/census && rm $work/census"
 rc=0
-"${compose[@]}" exec -T sweeper bash "$work/sweep-run" "$client" "$name" "$staged" || rc=$?
+"${compose[@]}" exec -T sweeper bash "$work/sweep-run" "$client" "$client_name" "$staged" || rc=$?
 
 # Whatever the sweep wrote comes back, even when it failed part way.
 mkdir -p "$tmp/back"
-"${compose[@]}" exec -T sweeper tar -C "$work" -cf - out ledger | tar -C "$tmp/back" -xf -
+"${compose[@]}" exec -T sweeper tar -C "$work" -cf - out ledger | tar -C "$tmp/back" -xf - \
+  || die "could not copy the sweep's output back from the sweeper (census exited $rc); it is still there, in $work/"
 mkdir -p "$run" "$out/ledger"
 cp -R "$tmp/back/out/." "$run/"
 rm -rf "$out/ledger.new" && cp -R "$tmp/back/ledger" "$out/ledger.new"

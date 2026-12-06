@@ -5,6 +5,9 @@
 #
 #   bash /var/lib/census-sweep/sweep-run CLIENT CLIENT-NAME STAGED
 #
+# CLIENT is the client's directory (clients/<client>), CLIENT-NAME its name
+# as its sweep definitions give it, and STAGED 1 for a client with stages.
+#
 # In its own directory it finds definitions/ (the client's sweep
 # definitions) and ledger/ (the ledger, kept between runs on the presenter's
 # machine), and writes out/:
@@ -23,19 +26,19 @@
 #   two of them or more (as census progress requires).
 set -euo pipefail
 
-client=$1 name=$2 staged=$3
+client=$1 client_name=$2 staged=$3
 work=$(cd "$(dirname "$0")" && pwd)
 cd "$work"
 export CIPHER_CENSUS_LEDGER=$work/ledger
 mkdir -p out "$CIPHER_CENSUS_LEDGER"
-fail() { printf 'sweep-run: %s\n' "$*" >&2; exit 1; }
+fail() { printf 'sweeper/sweep-run: %s\n' "$*" >&2; exit 1; }
 
 # The grant files, from the sweeper's read-only mounts (compose.yaml).
 defs=$work/definitions
 if [ -d "/workbench/grants/$client" ]; then
   install -d -m 700 "$defs/grants"
   for key in "/workbench/grants/$client"/*; do
-    install -m 600 "$key" "$defs/grants/"
+    [ -f "$key" ] && install -m 600 "$key" "$defs/grants/"
   done
 fi
 [ -s "/workbench/repo-tokens/$client" ] && install -m 600 "/workbench/repo-tokens/$client" "$defs/repo-token"
@@ -73,14 +76,14 @@ if [ "$staged" = 1 ]; then
   # sweep under sweeps/.
   sweeps=0
   for dir in "$CIPHER_CENSUS_LEDGER"/*/; do
-    if [ -f "$dir/client.json" ] && jq -e --arg c "$name" '.client == $c' "$dir/client.json" >/dev/null; then
+    if [ -f "$dir/client.json" ] && [ -d "$dir/sweeps" ] && jq -e --arg c "$client_name" '.client == $c' "$dir/client.json" >/dev/null; then
       sweeps=$(find "$dir/sweeps" -maxdepth 1 -name '[!.]*.json' | wc -l)
     fi
   done
   if [ "$sweeps" -ge 2 ]; then
-    echo "== census progress --client '$name' ($sweeps sweeps in the ledger)"
-    census progress --client "$name" --format html,md,json --out out/progress
+    echo "== census progress --client '$client_name' ($sweeps sweeps in the ledger)"
+    census progress --client "$client_name" --format html,md,json --out out/progress
   else
-    echo "== no progress yet: the ledger holds $sweeps sweep(s) of $name; census progress needs two"
+    echo "== no progress yet: the ledger holds $sweeps sweep(s) of $client_name; census progress needs two"
   fi
 fi

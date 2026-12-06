@@ -24,10 +24,12 @@ serves the committed certificate, that it verifies for `forge.larkspur.test`
 against the committed CA in the sweeper's trust store, and that nothing
 answers plain HTTP.
 
-The product's repository URL grant must trust this CA too before a sweep can
-clone from the forge over HTTPS
-([cipher-census-rust#43](https://github.com/Postquant-Labs/cipher-census-rust/issues/43));
-until then, sweeps clone into the sweeper and sweep the local copies.
+The product's repository URL grant trusts it too: each sweep definition's
+repository grant names it as its `ca_file:`
+([cipher-census-rust#43](https://github.com/Postquant-Labs/cipher-census-rust/issues/43)),
+and `make sweep` puts a copy beside the definitions in the sweeper, so the
+product clones from the forge over HTTPS (README, "Sweeping with the
+product").
 
 Generated once, with OpenSSL 3.6, by:
 
