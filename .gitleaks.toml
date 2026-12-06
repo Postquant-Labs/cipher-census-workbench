@@ -10,6 +10,11 @@ title = "cipher-census workbench"
 [extend]
 useDefault = true
 
+#
+# `census-out/` is `make sweep`'s git-ignored output: the product's reports
+# quote the keys and secrets it finds, redacted, which gitleaks still reports
+# when it scans the working tree. Nothing there may be committed:
+# scripts/secret-scan.sh fails if anything under it is tracked.
 [allowlist]
-description = "Throwaway keys and certificates that protect nothing (ADR-0002)"
-paths = ['''(^|/)throwaway-keys/''']
+description = "Throwaway keys and certificates that protect nothing (ADR-0002), and make sweep's untracked output"
+paths = ['''(^|/)throwaway-keys/''', '''(^|/)census-out/''']

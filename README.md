@@ -7,7 +7,9 @@ runs the clients' systems and operates the product from the **sweeper**, a
 container on the workbench's network.
 
 The product itself is licensed separately and is **not** in this repository.
-Nothing here runs it: every planted problem is proved by a **self-check** that
+Only `make sweep` runs it, with a `census` a licensee built (see "Sweeping
+with the product"); CI never does. Every planted problem is proved by a
+**self-check** that
 uses ordinary tools (`openssl`, `ssh`, `ssh-keyscan`, `keytool`, `git`,
 `curl` and `kubectl`).
 
@@ -47,6 +49,8 @@ make down    # remove containers, networks, volumes and the cluster; fails if
              # any are left
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # and proof no unplanted codebase is committed here
+make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census   # sweep with the product
+             # (see "Sweeping with the product")
 make logs    # container logs, and the cluster's pods and events
 make help    # list targets
 ```
@@ -80,6 +84,65 @@ never commits or fetches it. Pass `CENSUS_BIN` to every `make up`: one
 without it puts the stub back. `make check` passes either way: with the real
 collector, the grant self-checks accept one evidence bundle of the right
 client and host in place of the stub's line.
+
+### Sweeping with the product
+
+Each client's sweep definitions are committed, in
+`clients/<client>/sweeps/*.yaml`, with the workbench's `authorization:`
+block: Quillfeather's as the client first hands it over, with the
+over-privileged SSH key (`overprivileged.refused.yaml`), and corrected
+(`minimal.yaml`); Harrow & Vale's and Tidewell's (`estate.yaml`), which
+serve every stage. Keys, tokens and kubeconfigs are referenced by path,
+relative to the definition, and never inlined. To sweep a client with a
+`census` you built yourself:
+
+```sh
+make up CENSUS_BIN=/path/to/census     # the hosts' collector is that census
+make sweep CLIENT=quillfeather CENSUS_BIN=/path/to/census
+make sweep CLIENT=harrow-vale STAGE=mid-migration CENSUS_BIN=/path/to/census
+```
+
+`make sweep` (`scripts/sweep`, with `sweeper/sweep-run` inside the
+sweeper):
+
+1. Refuses to start without `CENSUS_BIN`, or with a file that is not a Linux
+   executable, or when a host one of the client's SSH grants reaches does not
+   run that same `census` as its collector (bring the workbench up with
+   `make up CENSUS_BIN=<path>` first; Tidewell has no SSH grant).
+2. With `STAGE`, moves the client to that stage first, as `make stage` does
+   (forward only). Without it, sweeps the client at its current stage.
+3. Copies the binary into the sweeper (`/usr/local/bin/census`), with the
+   definitions and the ledger, and puts the grant files beside the
+   definitions there, readable by their owner alone as the product requires:
+   `grants/` (the client's SSH grant keys), `repo-token` (its seed-time
+   repository token, ADR-0005), `kubeconfig` (Tidewell's cluster grant) and
+   `workbench-ca.crt`.
+4. Sweeps each `*.refused.yaml` definition first, without the ledger: the
+   product must refuse it before sweeping anything (exit 2) and print the
+   minimal `authorized_keys` line, or `make sweep` fails (Q01). Then sweeps
+   every other definition, saved to the ledger, writing the Markdown and HTML
+   reports, the CBOM and the result file; a definition with a Kubernetes
+   grant is swept with `--discover`. For a client with stages (Harrow & Vale,
+   Tidewell), `census progress` then reports over every sweep of the client
+   in the ledger, once it holds two or more.
+5. Copies everything back to `census-out/` (git-ignored):
+   `census-out/<client>/<UTC time>-<stage>/` holds that run's reports, with
+   a refused definition's output in `<definition>.refused.txt` and progress
+   in `progress/`; `census-out/ledger/` is the ledger, kept between runs, so
+   a client's progress spans every sweep of it. Delete `census-out/ledger/`
+   to start a demo with a fresh ledger (`make reset` does not touch it).
+
+Repositories are swept by URL, through each client's seed-time token, with
+the workbench CA as the grant's `ca_file:`: the product trusts a private CA
+named in a repository grant
+([cipher-census-rust#43](https://github.com/Postquant-Labs/cipher-census-rust/issues/43)),
+and the forge serves HTTPS (#18). So the product clones from the forge itself,
+and the sweep sees each codebase as the forge holds it at the client's stage.
+
+Full reports never go in the repository (ADR-0003): they hold the paid
+guidance. Only public excerpts are committed, by #11's procedure. Nothing in
+CI runs the product; CI checks only that `make sweep` without `CENSUS_BIN`
+fails, naming it.
 
 Set `PROJECT=<name>` on any target to run a second copy side by side (for
 example in another git worktree). Tidewell's kind cluster is named after it,
@@ -270,8 +333,11 @@ objects.
 
 ```
 compose.yaml                   every host and the sweeper, on the `workbench` network
-Makefile                       up / seed / forge-state / stage / reset / down / check / lint
-sweeper/                       the sweeper image (ordinary tools only)
+Makefile                       up / seed / forge-state / stage / reset / down / check / sweep / lint
+sweeper/                       the sweeper image (ordinary tools only), and sweep-run (make sweep's half in it)
+clients/<client>/sweeps/       the client's sweep definitions (*.refused.yaml: one the product must refuse)
+scripts/sweep                  sweeps a client with a locally built census (make sweep)
+census-out/                    make sweep's reports and the ledger (git-ignored)
 shared/ssh-grant/              the forced-command SSH grant pattern, shared by hosts
 forge/                         the forge image and forge-seed, which seeds it
 checks/run.sh                  finds and runs the self-checks, inside the sweeper
@@ -327,9 +393,8 @@ fictional client. Its certificate is committed
 workbench CA (`throwaway-keys/workbench-ca.crt`), which the sweeper's and the
 forge's own trust stores hold, so `git` and `curl` verify it;
 `checks/forge/stable-forge-cert.sh` proves it, and that nothing answers plain
-HTTP. The product's repository URL grant does not yet trust a private CA
-([cipher-census-rust#43](https://github.com/Postquant-Labs/cipher-census-rust/issues/43)),
-so until it does, sweeps clone into the sweeper and sweep the local copies.
+HTTP. The sweep definitions' repository grants name the workbench CA as
+their `ca_file:` (see "Sweeping with the product").
 `forge/forge-seed` brings it to the state this repository describes, and runs
 on every `make up`; running it twice changes nothing (`make forge-state`
 prints the state to compare). For each `clients/<client>/codebases/<repo>/`

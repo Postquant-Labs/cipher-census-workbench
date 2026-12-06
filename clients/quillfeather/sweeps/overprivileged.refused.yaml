@@ -1,0 +1,26 @@
+# Quillfeather Florist's sweep definition as the client first hands it over:
+# minimal.yaml, but with the over-privileged SSH key (grant-overprivileged,
+# Q01), which gets a shell on qf-web01. The product must refuse the grant
+# before anything is swept, and print the minimal authorized_keys line to
+# install instead. `make sweep CLIENT=quillfeather CENSUS_BIN=<path>` sweeps
+# it first, and fails if it is not refused (a definition named
+# `*.refused.yaml`; README, "Sweeping with the product").
+#
+# Paths are relative to this file; `make sweep` puts the grant files beside
+# it in the sweeper (see minimal.yaml). Nothing secret is in this file.
+client: Quillfeather Florist
+authorization:
+  client: Quillfeather Florist
+  authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
+  reference: cipher-census-workbench
+grants:
+  - tls_endpoints:
+      - host: shop.quillfeather.test # Q02, Q03
+  - repository: https://forge.larkspur.test/quillfeather/shop.git # Q04, Q05
+    token_file: repo-token
+    ca_file: workbench-ca.crt
+  - ssh: qf-web01
+    user: larkspur
+    identity_file: grants/grant-overprivileged # Q01
+    # clients/quillfeather/throwaway-keys/qf-web01/ssh_host_ed25519_key.pub
+    host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIESO3Z8EXnxX4RMiPFR4H/k7FL2+LslBje0bPl6Vy0n9

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# sweep (`make sweep`): sweeps one fictional client with a locally built
+# census, from the sweeper, through the client's committed sweep definitions.
+# Runs on the presenter's machine against a workbench that `make up` brought
+# up.
+#
+#   scripts/sweep CLIENT [STAGE]
+#
+# CENSUS_BIN_PATH is the census binary (the Makefile sets it from
+# CENSUS_BIN), and COMPOSE the workbench's `docker compose` command.
+#
+# 1. With STAGE, moves CLIENT to it first (scripts/stage, as `make stage`).
+# 2. Copies the binary, CLIENT's definitions (clients/<client>/sweeps/*.yaml)
+#    and the ledger (census-out/ledger/, if there is one) into the sweeper,
+#    and runs sweeper/sweep-run there: it sweeps each definition, the ones
+#    named *.refused.yaml first, which the product must refuse; for a client
+#    with stages it then runs `census progress`.
+# 3. Copies the reports back to census-out/<client>/<time>-<stage>/, and the
+#    ledger, with this sweep added, back to census-out/ledger/.
+#    census-out/ is git-ignored: reports stay out of the repository
+#    (docs/adr/0003-published-reports-carry-a-guidance-sample.md).
+#
+# Every host an SSH grant of CLIENT reaches must run this same census as its
+# collector (`make up CENSUS_BIN=<path>`), or the sweep is refused before
+# anything changes.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+die() { printf 'scripts/sweep: %s\n' "$*" >&2; exit 2; }
+usage="usage: make sweep CLIENT=<client> [STAGE=<stage>] CENSUS_BIN=<path>"
+
+# The binary first: without it nothing else is looked at, so this fails
+# clearly anywhere, with no workbench up (CI checks it).
+bin=${CENSUS_BIN_PATH-}
+[ -n "$bin" ] || die "CENSUS_BIN is not set: pass a census you built yourself, the licensed
+product's binary for Linux on this machine's architecture (the workbench never
+includes it). $usage"
+[ -f "$bin" ] && [ -x "$bin" ] || die "CENSUS_BIN=$bin is not an executable file (a locally built census)"
+[ "$(od -An -tx1 -N4 "$bin" | tr -d ' \n')" = 7f454c46 ] \
+  || die "CENSUS_BIN=$bin is not a Linux (ELF) binary: the sweeper and the hosts are Linux containers, so build census for Linux (a static musl build runs on every one)"
+
+client=${1-}
+stage=${2-}
+[ -n "$client" ] || die "CLIENT is not set. $usage"
+[ -f "clients/$client/MANIFEST.md" ] || die "no client $client (one of: $(cd clients && ls -d */ | tr -d / | tr '\n' ' '))"
+shopt -s nullglob
+definitions=("clients/$client/sweeps/"*.yaml)
+shopt -u nullglob
+[ "${#definitions[@]}" -gt 0 ] || die "clients/$client/sweeps/ has no sweep definition"
+
+[ -n "${COMPOSE-}" ] || die "COMPOSE is not set (run it with make sweep)"
+read -ra compose <<<"$COMPOSE"
+"${compose[@]}" ps --status running --services 2>/dev/null | grep -qx sweeper \
+  || die "the sweeper is not running: make up CENSUS_BIN=$bin first"
+
+# The client's name, as its definitions give it (they all give the same).
+names=$(sed -n 's/^client: *//p' "${definitions[@]}" | sort -u)
+[ "$(wc -l <<<"$names")" -eq 1 ] && [ -n "$names" ] \
+  || die "clients/$client/sweeps/ does not name one client: $(tr '\n' ';' <<<"$names")"
+name=$names
+
+# Each host an SSH grant reaches must run this census as its collector: the
+# stub, or another build, would refuse every grant.
+want=$( (command -v sha256sum >/dev/null && sha256sum "$bin" || shasum -a 256 "$bin") | cut -d' ' -f1)
+for host in $(sed -n 's/^ *- ssh: *\([^ #]*\).*/\1/p' "${definitions[@]}" | sort -u); do
+  got=$("${compose[@]}" exec -T "$host" sha256sum /usr/local/bin/census 2>/dev/null | cut -d' ' -f1) || got=""
+  [ "$got" = "$want" ] || die "$host's collector (/usr/local/bin/census) is not CENSUS_BIN=$bin, \
+so its SSH grant would be refused. Bring the workbench up with it first: make up CENSUS_BIN=$bin"
+done
+
+# A client with stages: its manifest names more than one.
+staged=0
+grep -q '^\*\*Stages:\*\*.*→' "clients/$client/MANIFEST.md" && staged=1
+
+if [ -n "$stage" ]; then
+  scripts/stage "$client" "$stage"
+fi
+stage=$(scripts/stage | awk -v c="$client" '$1 == c { print $2 }')
+[ -n "$stage" ] || die "cannot read $client's stage (scripts/stage)"
+
+out=census-out
+run=$out/$client/$(date -u +%Y%m%dT%H%M%SZ)-$stage
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# What goes into the sweeper: the binary, the runner, the definitions and the
+# ledger, under one directory.
+mkdir -p "$tmp/in/definitions" "$tmp/in/ledger"
+cp "$bin" "$tmp/in/census"
+cp sweeper/sweep-run "$tmp/in/sweep-run"
+cp "${definitions[@]}" "$tmp/in/definitions/"
+[ -d "$out/ledger" ] && cp -R "$out/ledger/." "$tmp/in/ledger/"
+
+work=/var/lib/census-sweep
+# macOS's tar would add an AppleDouble file (._<name>) for each file with
+# extended attributes, which would land in the ledger.
+export COPYFILE_DISABLE=1
+echo "== sweeping $client ($name) at $stage, from the sweeper"
+tar -C "$tmp/in" -cf - . \
+  | "${compose[@]}" exec -T sweeper sh -c "rm -rf $work && mkdir -p $work && tar --warning=no-unknown-keyword -C $work -xf - \
+      && install -m 755 $work/census /usr/local/bin/census && rm $work/census"
+rc=0
+"${compose[@]}" exec -T sweeper bash "$work/sweep-run" "$client" "$name" "$staged" || rc=$?
+
+# Whatever the sweep wrote comes back, even when it failed part way.
+mkdir -p "$tmp/back"
+"${compose[@]}" exec -T sweeper tar -C "$work" -cf - out ledger | tar -C "$tmp/back" -xf -
+mkdir -p "$run" "$out/ledger"
+cp -R "$tmp/back/out/." "$run/"
+rm -rf "$out/ledger.new" && cp -R "$tmp/back/ledger" "$out/ledger.new"
+rm -rf "$out/ledger" && mv "$out/ledger.new" "$out/ledger"
+"${compose[@]}" exec -T sweeper rm -rf "$work"
+
+[ "$rc" -eq 0 ] || die "the sweep of $client at $stage failed (exit $rc); what it wrote is in $run/"
+echo "== $client at $stage: reports in $run/, ledger in $out/ledger/"

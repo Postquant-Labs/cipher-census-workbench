@@ -1,0 +1,44 @@
+# Harrow & Vale Logistics' sweep definition, at every stage. Swept from the
+# sweeper by `make sweep CLIENT=harrow-vale [STAGE=<stage>] CENSUS_BIN=<path>`
+# (README, "Sweeping with the product").
+#
+# Paths are relative to this file. `make sweep` puts the grant files beside
+# it in the sweeper, readable by their owner alone, as the product requires:
+# grants/ (the client's SSH grant key, from /workbench/grants/harrow-vale),
+# repo-token (its seed-time repository token, from
+# /workbench/repo-tokens/harrow-vale) and workbench-ca.crt (the workbench CA,
+# which signed the forge's certificate). Nothing secret is in this file.
+#
+# hv-ftp01 is in no grant: the collector on hv-app01 sees it in the
+# system-wide known_hosts (H10), so the product reports it as a discovered
+# target and never touches it.
+client: Harrow & Vale Logistics
+authorization:
+  client: Harrow & Vale Logistics
+  authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
+  reference: cipher-census-workbench
+grants:
+  - tls_endpoints:
+      - host: dispatch.harrowvale.test # H03, H04
+        port: 8443
+      - host: mail.harrowvale.test # H05, through STARTTLS on port 25
+        starttls: smtp
+  - repository: https://forge.larkspur.test/harrow-vale/dispatch.git # H06, H09
+    token_file: repo-token
+    ca_file: workbench-ca.crt
+  - repository: https://forge.larkspur.test/harrow-vale/portal.git # H07, H08
+    token_file: repo-token
+    ca_file: workbench-ca.crt
+  - repository: https://forge.larkspur.test/harrow-vale/node-oidc-provider.git # unplanted
+    token_file: repo-token
+    ca_file: workbench-ca.crt
+  - ssh: hv-app01 # H01, H02, H04, H10
+    user: larkspur
+    identity_file: grants/grant-collector
+    # clients/harrow-vale/throwaway-keys/hv-app01/ssh_host_rsa_key.pub
+    host_key: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDYHcBYZXl1wLBO8aLAO9RciLmSjah/fCALGE5/pMzLADe/Ish9YxzBwW5/BcE3DJuFgnTC1t+8yV3F7TOK3famTNeO0k/3TNONmkN/a7D0d/YyaqDwtCAXdsYqIsNzyhdtDxS8KV/uzi06NRJStD1d5AV1+ko8fq0cMifoN5pHDB4aJF2u3VzgLMbwFQqhqDI+AzfA36nkCaP6td/7O3DA1bcsEx9MC3t+Q++dyJC7B5DbY8srm9wxmaTnGvDD7GBE9RkpLZib74fXpzPriAPcwDKfK2EcTTk8u0J0oh5py0tUQQCCD1b/qKr+dSDDAcrtAIu97zYmDCFPW88CKItJlqFtgnI0793FnoKI3sMTySB6LJTqJo6Jsyq8X9wnkiD9Bk/KFMA6+7Coy2cHvSUtdd00dZFdJZ8AQoc+9sX3X3BCNNm8VkPzKdO6m55TmhSKVoEQn2TMv5aVcU82INuemfy9IK8LSG8AJ58F8x1UuXgmL34JEBKpuwZSyi+4tmE=
+  - ssh: hv-mail01 # H01, H02, H05
+    user: larkspur
+    identity_file: grants/grant-collector
+    # clients/harrow-vale/throwaway-keys/hv-mail01/ssh_host_rsa_key.pub
+    host_key: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCgYD/xoG8t/rB4+ZxNZWudH3fZqRw3QTiB/fHkwTBesJN6zQbc77LGbk01H2OZwhCfaVJfmPygCItELLTymVisad6x2DDfjHpzDUsL+36bn/dtwku9N8YZdZZLjz0uPyfJyeIw2H5ZlSLLVJCBAaXmIX9u6ZGekko4bZL5CQjQXWAbVLya1SiW5njy+bOkshPzHbaj+YgajbNoQys6kN+1b+YRJicAt2VE9oii1zgVEVY9AxKwxydJr1uv/vDMs3dyZv5QmzzUg50ZynfIsAVkbCUDoFv1LXmF22tqC2zRLz/8ZgXKGp6Yz7LHKbKeytSa97sh4MSpqwBQEsBV3A7/kY9VXTkcD2fSnTdIc/m2ChPtCoLRzl9uoTE7cG1q84DMWFL2lLiHwdSdjIJsB3bMKhaYlFl3BJFQPk6pisCpIZkXgU2FPly5wY70mmCHLccQL90YWEOAXK8N80Bh3ggiBiPcqRkH0ktuQZNmM/ePNlvmZbZb5+QyinCZLBZ72+E=

@@ -80,6 +80,17 @@ if [ -n "$misplaced" ]; then
 fi
 echo "ok: every key, certificate and keystore file is under throwaway-keys/"
 
+echo "== make sweep's output: never tracked"
+# .gitleaks.toml allowlists any census-out/ (make sweep's reports quote what
+# the product found, redacted), so nothing in one may be committed.
+tracked=$(git -C "$root" ls-files | grep -E '(^|/)census-out/' || true)
+if [ -n "$tracked" ]; then
+  echo "FAIL: files under census-out/ are tracked (reports and the ledger stay out of the repository):" >&2
+  echo "$tracked" >&2
+  exit 1
+fi
+echo "ok: nothing under census-out/ is tracked"
+
 echo "== working tree"
 gitleaks_in "$root" dir
 

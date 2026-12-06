@@ -1,0 +1,39 @@
+# Tidewell Scheduling's sweep definition, at every stage. Swept from the
+# sweeper by `make sweep CLIENT=tidewell [STAGE=<stage>] CENSUS_BIN=<path>`
+# (README, "Sweeping with the product"), which passes `--discover` because
+# the definition has a Kubernetes grant: the grant sweeps everything its
+# service account can list, not only resources it names.
+#
+# Paths are relative to this file. `make sweep` puts the grant files beside
+# it in the sweeper, readable by their owner alone, as the product requires:
+# kubeconfig (the grant's service-account kubeconfig, from
+# /workbench/kubeconfigs/tidewell), repo-token (the seed-time repository
+# token, from /workbench/repo-tokens/tidewell) and workbench-ca.crt (the
+# workbench CA, which signed the forge's certificate). Nothing secret is in
+# this file.
+#
+# The cluster grant probes the API server (api.tidewell.test:6443) and
+# app.tidewell.test (T04), the address the cluster reports for its TLS
+# Ingress. pq.tidewell.test (T10) is passed through to pq-edge by SNI, so its
+# Ingress has no TLS and the cluster grant does not probe it: the TLS grant
+# names it. legacy-billing.tidewell.test is in no grant: the product reports
+# it from the ingress certificate's SAN (T09) and never touches it.
+client: Tidewell Scheduling
+authorization:
+  client: Tidewell Scheduling
+  authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
+  reference: cipher-census-workbench
+grants:
+  - kubernetes: kubeconfig # T01, T02, T03, T04, T05, T06, T09, T11
+    name: cluster
+  - tls_endpoints:
+      - host: pq.tidewell.test # T10
+  - repository: https://forge.larkspur.test/tidewell/booking-api.git # T01, T07
+    token_file: repo-token
+    ca_file: workbench-ca.crt
+  - repository: https://forge.larkspur.test/tidewell/notify-svc.git # T02, T08
+    token_file: repo-token
+    ca_file: workbench-ca.crt
+  - repository: https://forge.larkspur.test/tidewell/dex.git # unplanted
+    token_file: repo-token
+    ca_file: workbench-ca.crt

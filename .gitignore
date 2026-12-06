@@ -2,3 +2,6 @@
 .tools/
 # Tidewell's cluster's admin kubeconfig (scripts/cluster), removed by make down.
 .cluster/
+# Sweep reports and the ledger (make sweep, scripts/sweep): never committed
+# (docs/adr/0003-published-reports-carry-a-guidance-sample.md).
+census-out/

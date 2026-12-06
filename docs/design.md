@@ -41,8 +41,8 @@ These are fetched by a script, pinned to a commit SHA (`clients/unplanted-codeba
 - Stages only move forward:
   - For repos, a stage is commits pushed to the forge in order.
   - For the cluster and hosts, a stage is re-applied config.
-  - `make reset` returns everything to `baseline` and empties the forge. Each demo run starts with a fresh ledger directory.
-- Sweeps run from the **sweeper**, a container on the workbench's network with the licensed binary bind-mounted in.
+  - `make reset` returns everything to `baseline` and empties the forge. A demo run starts with a fresh ledger directory: `make sweep` keeps the ledger between sweeps in the git-ignored `census-out/ledger/`, which the presenter deletes to start one.
+- Sweeps run from the **sweeper**, a container on the workbench's network: `make sweep` copies a locally built licensed binary in and sweeps each client's committed sweep definitions (`clients/<client>/sweeps/`).
   - Hostnames use the `.test` domain and resolve inside that network.
   - Nothing on the presenter's machine is edited.
 - All throwaway keys and certificates are committed (ADR-0002).

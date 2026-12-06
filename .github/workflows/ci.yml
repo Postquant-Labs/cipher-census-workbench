@@ -26,6 +26,15 @@ jobs:
           fi
           cat "$RUNNER_TEMP/tw.err"
           grep -q 'no configuration for no-such-stage' "$RUNNER_TEMP/tw.err"
+      # CI never runs the product: make sweep without a census refuses
+      # before looking at anything else, naming CENSUS_BIN.
+      - name: make sweep without CENSUS_BIN fails clearly
+        run: |
+          if make sweep CLIENT=quillfeather 2> "$RUNNER_TEMP/sweep.err"; then
+            echo "make sweep ran without CENSUS_BIN"; exit 1
+          fi
+          cat "$RUNNER_TEMP/sweep.err"
+          grep -q 'CENSUS_BIN is not set' "$RUNNER_TEMP/sweep.err"
 
   check:
     runs-on: ubuntu-24.04

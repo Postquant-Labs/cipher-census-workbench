@@ -1,6 +1,7 @@
 # The sweeper: the container on the workbench network from which the licensed
-# product sweeps (see GLOSSARY.md). Today it carries only the ordinary tools the
-# self-checks use; a later ticket bind-mounts the product binary in.
+# product sweeps (see GLOSSARY.md). It carries only the ordinary tools the
+# self-checks use; `make sweep` copies a locally built census in for a sweep
+# (scripts/sweep, sweeper/sweep-run).
 #
 # Debian 13 for OpenSSH 10, whose client can negotiate mlkem768x25519-sha256
 # (H01), and OpenSSL 3.5, whose client can offer X25519MLKEM768 (T04, T10).

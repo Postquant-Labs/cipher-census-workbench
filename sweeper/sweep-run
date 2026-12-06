@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# sweep-run: the sweeper's half of `make sweep` (scripts/sweep, which copies
+# this script, the client's definitions and the ledger into the sweeper, and
+# installs the census binary at /usr/local/bin/census first).
+#
+#   bash /var/lib/census-sweep/sweep-run CLIENT CLIENT-NAME STAGED
+#
+# In its own directory it finds definitions/ (the client's sweep
+# definitions) and ledger/ (the ledger, kept between runs on the presenter's
+# machine), and writes out/:
+#
+# - Puts the client's grant files beside the definitions, owner-only, as the
+#   product requires and the read-only mounts cannot be: grants/ (SSH grant
+#   keys), repo-token, kubeconfig and workbench-ca.crt.
+# - Sweeps each *.refused.yaml definition first, without the ledger: the
+#   product must refuse it (exit 2) and print the minimal authorized_keys line
+#   (Quillfeather's over-privileged key, Q01). Its output is kept in
+#   out/<definition>.refused.txt. One that is not refused fails the run.
+# - Sweeps every other definition into out/<definition>/, saved to the
+#   ledger, with --discover when it has a Kubernetes grant.
+# - With STAGED=1 (a client with stages), runs `census progress` over the
+#   client's sweeps in the ledger, into out/progress/, once the ledger holds
+#   two of them or more (as census progress requires).
+set -euo pipefail
+
+client=$1 name=$2 staged=$3
+work=$(cd "$(dirname "$0")" && pwd)
+cd "$work"
+export CIPHER_CENSUS_LEDGER=$work/ledger
+mkdir -p out "$CIPHER_CENSUS_LEDGER"
+fail() { printf 'sweep-run: %s\n' "$*" >&2; exit 1; }
+
+# The grant files, from the sweeper's read-only mounts (compose.yaml).
+defs=$work/definitions
+if [ -d "/workbench/grants/$client" ]; then
+  install -d -m 700 "$defs/grants"
+  for key in "/workbench/grants/$client"/*; do
+    install -m 600 "$key" "$defs/grants/"
+  done
+fi
+[ -s "/workbench/repo-tokens/$client" ] && install -m 600 "/workbench/repo-tokens/$client" "$defs/repo-token"
+[ -s "/workbench/kubeconfigs/$client" ] && install -m 600 "/workbench/kubeconfigs/$client" "$defs/kubeconfig"
+install -m 644 /usr/local/share/ca-certificates/workbench-ca.crt "$defs/workbench-ca.crt"
+
+census --version
+
+shopt -s nullglob
+for def in "$defs"/*.refused.yaml; do
+  base=$(basename "$def" .yaml)
+  echo "== $base: the product must refuse it"
+  rc=0
+  census sweep "$def" --no-ledger --out "out/$base" >"out/$base.txt" 2>&1 || rc=$?
+  cat "out/$base.txt"
+  rm -rf "out/$base"
+  [ "$rc" -eq 2 ] || fail "$base was not refused (census exited $rc, not 2)"
+  grep -q 'restrict,command="/usr/local/bin/census collect' "out/$base.txt" \
+    || fail "$base was refused, but not with the minimal authorized_keys line"
+  echo "== $base: refused, as it should be"
+done
+
+for def in "$defs"/*.yaml; do
+  case $def in *.refused.yaml) continue ;; esac
+  base=$(basename "$def" .yaml)
+  discover=()
+  grep -q '^ *- kubernetes:' "$def" && discover=(--discover)
+  echo "== $base: census sweep${discover[*]:+ ${discover[*]}}"
+  census sweep "$def" "${discover[@]}" --format html,cbom --out "out/$base"
+done
+
+if [ "$staged" = 1 ]; then
+  # census progress needs two sweeps of the client or more. The ledger keeps
+  # one directory per client, named in its client.json, with one file per
+  # sweep under sweeps/.
+  sweeps=0
+  for dir in "$CIPHER_CENSUS_LEDGER"/*/; do
+    if [ -f "$dir/client.json" ] && jq -e --arg c "$name" '.client == $c' "$dir/client.json" >/dev/null; then
+      sweeps=$(find "$dir/sweeps" -maxdepth 1 -name '[!.]*.json' | wc -l)
+    fi
+  done
+  if [ "$sweeps" -ge 2 ]; then
+    echo "== census progress --client '$name' ($sweeps sweeps in the ledger)"
+    census progress --client "$name" --format html,md,json --out out/progress
+  else
+    echo "== no progress yet: the ledger holds $sweeps sweep(s) of $name; census progress needs two"
+  fi
+fi

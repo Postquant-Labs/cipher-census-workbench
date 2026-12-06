@@ -9,7 +9,8 @@ COMPOSE := docker compose --project-name $(PROJECT) --file compose.yaml
 # A locally built census (the licensed product) to mount over the stub
 # collector on every host with a minimal SSH grant, for a sweep through the
 # real collector: `make up CENSUS_BIN=<path>` (compose.census.yaml). Pass it to
-# each `make up`: one without it puts the stub back.
+# each `make up`: one without it puts the stub back. `make sweep` needs it too:
+# it copies it into the sweeper and sweeps with it (scripts/sweep).
 CENSUS_BIN ?=
 ifneq ($(CENSUS_BIN),)
 export CENSUS_BIN_PATH := $(abspath $(CENSUS_BIN))
@@ -23,11 +24,12 @@ SCRIPT_ENV := COMPOSE="$(COMPOSE)" PROJECT="$(PROJECT)"
 # Self-checks to run: manifest IDs or prefixes, e.g. `make check ONLY="Q02 Q03"`.
 ONLY ?=
 
-# A fictional client and a stage, for `make stage CLIENT=harrow-vale STAGE=mid-migration`.
+# A fictional client and a stage, for `make stage CLIENT=harrow-vale STAGE=mid-migration`
+# and `make sweep`.
 CLIENT ?=
 STAGE ?=
 
-.PHONY: help up seed forge-state stage reset down check lint ps logs
+.PHONY: help up seed forge-state stage reset down check sweep lint ps logs
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -63,6 +65,9 @@ down: ## Stop the workbench; remove its containers, networks, volumes and cluste
 
 check: ## Run the self-checks from the sweeper (needs `make up`)
 	$(COMPOSE) exec -T sweeper /workbench/checks/run.sh $(ONLY)
+
+sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path>
+	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" scripts/sweep $(CLIENT) $(STAGE)
 
 lint: ## Scan for secrets outside the throwaway-keys directories, and for vendored upstream source
 	scripts/secret-scan.sh
