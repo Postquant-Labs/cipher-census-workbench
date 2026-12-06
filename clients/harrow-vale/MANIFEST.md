@@ -12,7 +12,7 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 
 ## Planted problems
 
-"Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to the product issue for the gap. A gap is never dropped from the manifest.
+"Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
 
 | ID | What is wrong | Where | Present in | What changes | Detected by product |
 |---|---|---|---|---|---|

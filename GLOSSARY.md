@@ -24,6 +24,10 @@ _Avoid_: Vulnerability, bug, seeded finding
 The public, plain-language list of a fictional client's planted problems and where they are, written independently of the product's rules.
 _Avoid_: Expected results, EXPECTED.md (the private acceptance fixture's list)
 
+**Product gap**:
+A planted problem that a sweep missed, or reported as the wrong thing, tracked as a public issue in the workbench's own repository until a published sweep detects it.
+_Avoid_: Product issue (the private product repository's), false negative, miss
+
 **Stage**:
 One named point in a fictional client's migration (such as baseline, mid-migration, migrated), which the presenter switches between sweeps so the ledger has history to show.
 _Avoid_: Version, scenario, era

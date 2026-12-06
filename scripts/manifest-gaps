@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# manifest-gaps (`make lint`): proves every planted-problem manifest tracks the
+# product's gaps in public (ADR-0007). The product repository is private, so a
+# link to it is a dead link for every visitor.
+#
+# 1. Self-test: a manifest with a `no` that links no issue (or a pull
+#    request), one that links the private product repository, one whose
+#    instructions still say "product issue", one with another value, and one
+#    with no table this can read, are each caught, and a correct one passes;
+#    so the checks below are not vacuous.
+# 2. Every clients/*/MANIFEST.md:
+#    - says, in its instructions, that a `no` links a public product-gap issue;
+#    - never links the private product repository, nor says "product issue";
+#    - gives each planted problem's "Detected by product" as `unknown`, `yes`,
+#      or `no` with a link to an issue in this repository (its URL's shape:
+#      that the issue exists, and is labelled product-gap, is not checked).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+export LC_ALL=C
+ISSUES=https://github.com/Postquant-Labs/cipher-census-workbench/issues/
+# The product repository, which is private: any link to it is dead.
+PRODUCT_REPO=cipher-census-rust
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+
+# problems MANIFEST: prints one line per way MANIFEST breaks the rules above,
+# and nothing for a manifest that keeps them.
+problems() {
+  grep -q '^"Detected by product".*product-gap issue' "$1" \
+    || echo "its instructions do not say a \`no\` links a public product-gap issue"
+  grep -n "$PRODUCT_REPO" "$1" | sed 's/^/links the private product repository: line /' || true
+  grep -ni 'product issue' "$1" | sed 's/^/says "product issue": line /' || true
+  # The "Detected by product" column of every planted-problem table (its last
+  # column). A manifest with no such table, or none this can read, is refused.
+  awk -F'|' -v issues="$ISSUES" '
+    function trim(s) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", s); return s }
+    # linked(CELL): CELL holds a Markdown link to an issue of this repository.
+    function linked(cell,   at) {
+      at = index(cell, "](" issues)
+      return at && substr(cell, at + 2 + length(issues)) ~ /^[0-9]+\)/
+    }
+    !/^\|/ { table = 0; next }
+    table == 0 { table = (trim($(NF-1)) == "Detected by product") ? 1 : -1; next }
+    table == 1 && trim($0) ~ /^\|[-| :]+\|$/ { next }
+    table == 1 {
+      rows++
+      id = trim($2); cell = trim($(NF-1))
+      if (cell == "unknown" || cell == "yes") next
+      if (cell ~ /^no([ ,.;:(]|$)/) {
+        if (linked(cell)) next
+        printf "line %d: %s is `no` without a link to its product-gap issue (%sN)\n", NR, id, issues
+        next
+      }
+      printf "line %d: %s: \"Detected by product\" is \"%s\", not unknown, yes, or no with its product-gap issue\n", NR, id, cell
+    }
+    END { if (!rows) print "no planted-problem table with \"Detected by product\" as its last column" }' "$1"
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+echo "== self-test: a manifest that breaks the rules is caught"
+good_rule='"Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to its public product-gap issue in this repository. A gap is never dropped from the manifest.'
+probe() { # probe NAME INSTRUCTIONS ROW [HEADER]: writes a one-problem manifest
+  printf '# Probe\n\n%s\n\n| ID | What is wrong | %s |\n|---|---|---|\n%s\n' \
+    "$2" "${4:-Detected by product}" "$3" >"$tmp/$1.md"
+}
+probe good "$good_rule" "| P01 | Something. | no, [#7](${ISSUES}7) |"
+probe unlinked "$good_rule" '| P01 | Something. | no |'
+probe pull-request "$good_rule" '| P01 | Something. | no, [#7](https://github.com/Postquant-Labs/cipher-census-workbench/pull/7) |'
+probe private "$good_rule" "| P01 | Something. | no, [gap](https://github.com/Postquant-Labs/$PRODUCT_REPO/issues/7) |"
+probe old-rule '"Detected by product" stays `unknown`. After that it is `yes`, or `no` plus a link to the product issue for the gap.' '| P01 | Something. | yes |'
+probe bad-value "$good_rule" '| P01 | Something. | maybe |'
+probe no-table "$good_rule" '| P01 | Something. | no |' 'Detected'
+out=$(problems "$tmp/good.md")
+[ -z "$out" ] || fail "a correct manifest was refused: $out"
+echo "ok: a \`no\` linking its product-gap issue passes"
+for p in unlinked pull-request private old-rule bad-value no-table; do
+  out=$(problems "$tmp/$p.md")
+  [ -n "$out" ] || fail "the $p probe manifest was not caught"
+  echo "ok: the $p probe is caught: ${out%%$'\n'*}"
+done
+
+echo "== every manifest tracks its gaps as public product-gap issues"
+found=0
+for m in "$root"/clients/*/MANIFEST.md; do
+  found=$((found + 1))
+  out=$(problems "$m")
+  [ -z "$out" ] || fail "${m#"$root"/}:
+$out"
+  echo "ok: ${m#"$root"/}"
+done
+[ "$found" -gt 0 ] || fail "no clients/*/MANIFEST.md found"

@@ -69,9 +69,10 @@ check: ## Run the self-checks from the sweeper (needs `make up`)
 sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path>
 	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" scripts/sweep $(CLIENT) $(STAGE)
 
-lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), and for vendored upstream source
+lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for vendored upstream source, and for a manifest gap without its product-gap issue
 	scripts/secret-scan.sh
 	scripts/not-vendored
+	scripts/manifest-gaps
 
 ps: ## Show the workbench's containers
 	$(COMPOSE) ps

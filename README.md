@@ -158,6 +158,21 @@ prove the stage survives `make up`), checks that going back is refused, and
 that `make reset` restores baseline and leaves the forge as it was first
 seeded, then runs `make down`.
 
+### Product gaps
+
+A planted problem a sweep missed, or reported as the wrong thing, is a
+**product gap**, and is tracked in public, here, because the product
+repository is private (ADR-0007). Each gets an issue opened from the
+[product-gap form](https://github.com/Postquant-Labs/cipher-census-workbench/issues/new?template=product-gap.yml),
+labelled `product-gap`, which names the manifest ID, client and stage, the
+sweep, and what the product reported instead; it never links or quotes the
+product repository. The manifest row's `no` links that issue (`make lint`
+refuses a `no` without one), and the gap is never dropped from the manifest
+(ADR-0004). The issue closes only when a published sweep, with a product
+version that fixes the gap, detects the planted problem; the closing comment
+names that sweep. All gaps:
+[`label:product-gap`](https://github.com/Postquant-Labs/cipher-census-workbench/issues?q=label%3Aproduct-gap).
+
 ### Stages
 
 Harrow & Vale Logistics and Tidewell Scheduling move through stages,
@@ -348,6 +363,7 @@ checks/<client>/grant-<slug>.sh   a check of a grant that serves several planted
 checks/<client>/codebase-heads each staged codebase's head SHA at each stage
 checks/forge/stable-forge-cert.sh  the forge serves HTTPS only, with the committed certificate
 clients/<client>/MANIFEST.md   the planted-problem manifest
+.github/ISSUE_TEMPLATE/product-gap.yml  the form for a product-gap issue
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
 clients/unplanted-codebases    the unplanted codebases' pins, one per line
@@ -363,6 +379,7 @@ scripts/cluster                brings Tidewell's cluster up and down (make up, m
 scripts/fetch                  downloads pinned kind and manifests into .tools/, checksummed,
                                and clones the unplanted codebases at their pins
 scripts/not-vendored           proves no unplanted codebase is committed here (make lint)
+scripts/manifest-gaps          checks each manifest's `no` links a product-gap issue (make lint)
 scripts/stage                  moves clients between stages (make stage, make reset)
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 ```

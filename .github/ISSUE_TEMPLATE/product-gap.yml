@@ -1,0 +1,84 @@
+name: Product gap
+description: A planted problem that a sweep missed, or reported as the wrong thing (ADR-0007).
+title: "[product gap] <ID>: <what the sweep missed>"
+labels: [product-gap]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue per **product gap**: one planted problem, from its client's planted-problem manifest (`clients/<client>/MANIFEST.md`), that a sweep missed or reported as the wrong thing. The manifest row's `no` links this issue.
+
+        Write only what a visitor can check against the workbench and its published sweeps. The product repository is private: do not quote, link or name anything from it (its issues, code, commits or documents).
+
+        This issue closes only when a published sweep, with a product version that fixes the gap, detects the planted problem. The closing comment names that sweep. A fix released in the product does not close it on its own.
+  - type: input
+    id: manifest-id
+    attributes:
+      label: Planted problem
+      description: Its ID in the planted-problem manifest.
+      placeholder: H05
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Fictional client
+      options:
+        - Quillfeather Florist
+        - Harrow & Vale Logistics
+        - Tidewell Scheduling
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Stage
+      description: Every stage at which the sweep missed it (Quillfeather has only baseline).
+      multiple: true
+      options:
+        - baseline
+        - mid-migration
+        - migrated
+    validations:
+      required: true
+  - type: input
+    id: sweep
+    attributes:
+      label: Sweep
+      description: The sweep that missed it, with the workbench commit and the product version as the report prints it (a version, never a commit or link from the product repository).
+      placeholder: "Sweep 1, 2026-12-05: product <version>, workbench <commit>"
+    validations:
+      required: true
+  - type: dropdown
+    id: reported-instead
+    attributes:
+      label: What the product reported instead
+      options:
+        - Nothing
+        - The wrong thing
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: What the manifest says is there, and, for the wrong thing, what the report said (finding, severity, location). Nothing from the private product repository.
+    validations:
+      required: true
+  - type: dropdown
+    id: status
+    attributes:
+      label: Status
+      description: Edit it in the issue body as the gap moves. Close the issue only by the closing rule above.
+      options:
+        - Missed by the latest sweep
+        - Fixed in a product version, waiting for a published sweep to detect it
+    validations:
+      required: true
+  - type: checkboxes
+    id: public-only
+    attributes:
+      label: Public only
+      options:
+        - label: This issue quotes, links and names nothing from the private product repository.
+          required: true
