@@ -6,7 +6,9 @@
 #   scripts/cluster up            create the cluster if it is not there, bring
 #                                 it to the client's recorded stage, and hand
 #                                 the sweeper its grant; waits until it serves
-#   scripts/cluster stage STAGE   apply STAGE's cluster configuration
+#   scripts/cluster stage STAGE   apply STAGE's cluster configuration, and
+#                                 roll out booking-api and notify-svc built
+#                                 from the codebases the forge holds
 #                                 (clients/tidewell/stage-apply)
 #   scripts/cluster down          delete the cluster, its network and its
 #                                 admin kubeconfig
@@ -31,6 +33,13 @@
 # for which the API server serves the committed certificate, under the
 # committed cluster CA (clients/tidewell/cluster/kind.yaml mounts both where
 # kubeadm and the API server read them).
+#
+# Tidewell's services: booking-api and notify-svc run images built here, with
+# Docker, from their codebases as the forge holds them at the client's stage
+# (forge-seed --archive), with the workbench's Dockerfiles
+# (clients/tidewell/images/) and the stage's base images
+# (clients/tidewell/cluster/stages/<stage>/images), then loaded into the
+# cluster with `kind load`: there is no registry (build_images).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -46,6 +55,13 @@ NODE_IMAGE=kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c
 
 dir=clients/tidewell/cluster
 keys=clients/tidewell/throwaway-keys/cluster
+images=clients/tidewell/images
+# Tidewell's services, each built from its codebase of the same name:
+# <namespace> <repo> <manifest that runs it>.
+services=(
+  "booking booking-api base/booking.yaml"
+  "notify notify-svc base/notify.yaml"
+)
 name=$(tr '_' '-' <<<"$PROJECT")-tidewell
 node=$name-control-plane
 workbench_net=${PROJECT}_workbench
@@ -97,17 +113,37 @@ cluster_containers() {
 
 b64() { base64 <"$1" | tr -d '\n'; }
 
-# tls_secret NAMESPACE NAME CERT KEY [CA [ANNOTATION=VALUE...]]: prints a
-# kubernetes.io/tls Secret holding the committed CERT and KEY (and CA).
+# tls_secret NAMESPACE NAME CERT KEY [CA [ANNOTATION=VALUE... [label:LABEL=VALUE...]]]:
+# prints a kubernetes.io/tls Secret holding the committed CERT and KEY (and
+# CA), with those annotations and labels.
 tls_secret() {
-  local ns=$1 secret=$2 crt=$3 key=$4 ca=${5-} a
+  local ns=$1 secret=$2 crt=$3 key=$4 ca=${5-} a labels
   printf 'apiVersion: v1\nkind: Secret\ntype: kubernetes.io/tls\nmetadata:\n  name: %s\n  namespace: %s\n' "$secret" "$ns"
   if [ $# -gt 5 ]; then
     printf '  annotations:\n'
-    for a in "${@:6}"; do printf '    %s: "%s"\n' "${a%%=*}" "${a#*=}"; done
+    for a in "${@:6}"; do
+      case $a in label:*) ;; *) printf '    %s: "%s"\n' "${a%%=*}" "${a#*=}" ;; esac
+    done
+    labels=
+    for a in "${@:6}"; do
+      case $a in label:*) a=${a#label:}; labels+=$(printf '\n    %s: "%s"' "${a%%=*}" "${a#*=}") ;; esac
+    done
+    [ -z "$labels" ] || printf '  labels:%s\n' "$labels"
   fi
   printf 'data:\n  tls.crt: %s\n  tls.key: %s\n' "$(b64 "$crt")" "$(b64 "$key")"
   [ -z "$ca" ] || printf '  ca.crt: %s\n' "$(b64 "$ca")"
+}
+
+# secret NAMESPACE NAME KEY FILE: prints an Opaque Secret holding FILE as KEY.
+secret() {
+  printf 'apiVersion: v1\nkind: Secret\ntype: Opaque\nmetadata:\n  name: %s\n  namespace: %s\ndata:\n  %s: %s\n' \
+    "$2" "$1" "$3" "$(b64 "$4")"
+}
+
+# configmap NAMESPACE NAME KEY FILE: prints a ConfigMap holding FILE as KEY.
+configmap() {
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: %s\n  namespace: %s\ndata:\n  %s: |\n' "$2" "$1" "$3"
+  sed 's/^/    /' "$4"
 }
 
 recorded_stage() {
@@ -119,12 +155,68 @@ recorded_stage() {
 # stage STAGE: applies STAGE's cluster configuration. Each stage's directory
 # holds every field that changes between stages, at that stage's values (not
 # a change from the stage before), applied under the tidewell-stage field
-# manager, so applying it alone brings the cluster to that stage.
+# manager, so applying it alone brings the cluster to that stage. Then it
+# builds Tidewell's services from the codebases the forge holds (which
+# forge-seed --stage has brought to STAGE), and rolls them out.
 stage() {
   local stage=$1
   compgen -G "$dir/stages/$stage/*.yaml" >/dev/null \
     || die "tidewell's cluster has no configuration for $stage ($dir/stages/$stage/*.yaml)"
+  [ -f "$dir/stages/$stage/images" ] \
+    || die "tidewell's cluster has no images for $stage ($dir/stages/$stage/images)"
   manifests "$dir/stages/$stage"/*.yaml | apply tidewell-stage
+  build_images "$stage"
+}
+
+# forge_seed ARGS...: runs forge-seed ARGS... in the forge.
+forge_seed() {
+  # shellcheck disable=SC2086 # COMPOSE is a command line
+  $COMPOSE exec -T forge forge-seed "$@"
+}
+
+# build_images STAGE: for each of Tidewell's services, builds its image from
+# its codebase as the forge holds it now, with the workbench's Dockerfile and
+# STAGE's build arguments, loads it into the cluster, applies its manifest
+# with the image filled in, and waits for it to roll out.
+#
+# The image is tidewell.test/<repo>:<stage>-<forge commit>, labelled with the
+# commit (org.opencontainers.image.revision), the codebase's place on the
+# forge (org.opencontainers.image.source) and the stage
+# (test.tidewell.stage). Its pod template carries the image's ID too, so an
+# image rebuilt differently under the same name is rolled out; one built again
+# the same (from Docker's cache) is not.
+build_images() {
+  local stage=$1 kind svc ns repo manifest rev ctx tag id r arg doc
+  local -a build_args
+  kind=$(scripts/fetch kind)
+  for svc in "${services[@]}"; do
+    read -r ns repo manifest <<<"$svc"
+    rev=$(forge_seed --head tidewell "$repo")
+    tag=tidewell.test/$repo:$stage-$rev
+    build_args=()
+    while read -r r arg; do
+      [ "$r" != "$repo" ] || build_args+=(--build-arg "$arg")
+    done < <(grep -v -e '^#' -e '^$' "$dir/stages/$stage/images")
+    ctx=$(mktemp -d)
+    forge_seed --archive tidewell "$repo" "$rev" | tar -x -C "$ctx" \
+      || { rm -rf "$ctx"; die "could not fetch tidewell/$repo at $rev from the forge"; }
+    say "building $tag"
+    docker build --quiet --provenance=false --file "$images/$repo/Dockerfile" \
+      ${build_args[@]+"${build_args[@]}"} --build-arg "REVISION=$rev" \
+      --label "org.opencontainers.image.revision=$rev" \
+      --label "org.opencontainers.image.source=http://forge.larkspur.test:3000/tidewell/$repo" \
+      --label "test.tidewell.stage=$stage" \
+      --tag "$tag" "$ctx" >/dev/null \
+      || { rm -rf "$ctx"; die "could not build $tag"; }
+    rm -rf "$ctx"
+    id=$(docker image inspect --format '{{.Id}}' "$tag")
+    "$kind" load docker-image --name "$name" "$tag" >/dev/null
+    doc=$(sed -e "s|@image@|$tag|g" -e "s|@image-id@|$id|g" "$dir/$manifest")
+    ! grep -q '@image' <<<"$doc" || die "$dir/$manifest: an @image placeholder is left"
+    apply <<<"$doc"
+    kubectl -n "$ns" rollout status "deployment/$repo" --timeout=300s >/dev/null
+    say "$ns/$repo runs $tag"
+  done
 }
 
 create() {
@@ -170,7 +262,7 @@ addons() {
 }
 
 workloads() {
-  say "Tidewell's namespaces, grant, issuer, Secrets and workloads"
+  say "Tidewell's namespaces, grant, issuer, Secrets and pq-edge"
   apply <"$dir/base/namespaces.yaml"
   apply <"$dir/base/grant.yaml"
   # Every key and certificate is committed (ADR-0002), the cert-manager
@@ -180,19 +272,36 @@ workloads() {
     echo ---
     tls_secret notify notify-mtls "$keys/notify-mtls.crt" "$keys/notify-mtls.key" "$keys/tidewell-ca.crt"
     echo ---
+    # booking-api's session-token signing key (T01), and its public key, for
+    # notify-svc to verify the tokens with.
+    secret booking booking-jwt private.pem "$keys/booking-jwt.key"
+    echo ---
+    configmap notify booking-jwt-public public.pem "$keys/booking-jwt.pub"
+    echo ---
     tls_secret edge pq-tls "$keys/pq.tidewell.test.crt" "$keys/pq.tidewell.test.key" "$keys/tidewell-ca.crt"
     echo ---
     # The certificate cert-manager would issue for the app-tls Certificate,
     # signed once by the tidewell-ca issuer's key and committed, with the
-    # annotations cert-manager gives a Secret it issued, so it keeps it.
+    # annotations cert-manager gives a Secret it issued, so it keeps it. And
+    # with the label it gives one (controller.cert-manager.io/fao): cert-manager
+    # looks a Certificate's Secret up among Secrets so labelled, and, finding
+    # none, issues a new one, unless it labels the Secret first, a race.
     tls_secret booking app-tls "$keys/app.tidewell.test.crt" "$keys/app.tidewell.test.key" \
       "$keys/tidewell-ca.crt" \
       cert-manager.io/certificate-name=app-tls cert-manager.io/issuer-name=tidewell-ca \
-      cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io
+      cert-manager.io/issuer-kind=ClusterIssuer cert-manager.io/issuer-group=cert-manager.io \
+      label:controller.cert-manager.io/fao=true
   } | apply
   # The ClusterIssuer and Certificate are refused until cert-manager's
   # webhook serves, and the Ingresses until ingress-nginx's: apply retries.
-  manifests "$dir"/base/{issuer,booking,notify,edge}.yaml | apply
+  # booking-api's and notify-svc's manifests are applied by the stage, with
+  # their images (build_images).
+  manifests "$dir"/base/{issuer,edge}.yaml | apply
+  # The nginx placeholders that ran in booking-api's and notify-svc's place
+  # before they were built from their codebases, on a cluster made then.
+  # (Once no such cluster is left, these two lines can go.)
+  kubectl -n booking delete configmap booking-api-placeholder --ignore-not-found >/dev/null
+  kubectl -n notify delete configmap notify-svc-placeholder --ignore-not-found >/dev/null
 }
 
 wait_ready() {
@@ -300,7 +409,7 @@ up() {
   addons
   workloads
   s=$(recorded_stage)
-  say "applying $s"
+  say "applying $s, and building Tidewell's services from the forge"
   stage "$s"
   wait_ready
   grant_kubeconfig

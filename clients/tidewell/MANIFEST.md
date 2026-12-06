@@ -20,8 +20,8 @@ Tidewell Scheduling is a fictional appointment-booking SaaS. Larkspur Managed IT
 
 | ID | What is wrong | Where | Present in | What changes | Detected by product |
 |---|---|---|---|---|---|
-| T01 | Session tokens are signed with RSA (RS256). No library version in use offers a post-quantum algorithm, so the fix is blocked. The interim action is to shorten token lifetime. | `booking-api` (Node), token signing | all | Token lifetime drops from 24h to 1h at `mid-migration`. The RSA signing stays. | unknown |
-| T02 | Webhook payloads are encrypted with ECDH P-256. | `notify-svc` (Go), payload encryption | baseline, mid-migration | Replaced by a hybrid X25519 + ML-KEM-768 KEM at the same place (an improved finding). | unknown |
+| T01 | Session tokens are signed with RSA (RS256). No library version in use offers a post-quantum algorithm, so the fix is blocked. The interim action is to shorten token lifetime. | `booking-api` (Node), token signing; in the cluster, the `booking/booking-api` Deployment's image, signing with the RSA-2048 key in Secret `booking/booking-jwt` | all | Token lifetime drops from 24h to 1h at `mid-migration`. The RSA signing stays. | unknown |
+| T02 | Webhook payloads are encrypted with ECDH P-256. | `notify-svc` (Go), payload encryption; in the cluster, the `notify/notify-svc` Deployment's image | baseline, mid-migration | Replaced by a hybrid X25519 + ML-KEM-768 KEM at the same place (an improved finding). | unknown |
 | T03 | The ingress controller's TLS groups are classical only (X25519, P-256). | ingress-nginx ConfigMap | baseline | `X25519MLKEM768` added first (an improved finding). | unknown |
 | T04 | The public endpoint `app.tidewell.test` negotiates only classical key exchange. | TLS endpoint behind the ingress | baseline | Negotiates hybrid from `mid-migration` on, following T03. | unknown |
 | T05 | Certificates are issued with RSA-2048 keys. Blocked on protocol and peer support for post-quantum certificates. | cert-manager `ClusterIssuer` and `Certificate` specs | all | None. | unknown |
@@ -30,10 +30,19 @@ Tidewell Scheduling is a fictional appointment-booking SaaS. Larkspur Managed IT
 | T08 | A JOSE library is in the dependency manifest (info). | `notify-svc/go.mod` | all | None. | unknown |
 | T09 | A certificate SAN names `legacy-billing.tidewell.test`. That host runs on the workbench but is in no grant, so it is a **discovered target**: reported, never touched. | Ingress certificate | all | None. | unknown |
 | T10 | **Negative control:** `pq.tidewell.test` already negotiates hybrid key exchange only. No key-exchange finding should be reported above info. | TLS endpoint | all | None. | unknown |
+| T11 | `booking-api`'s image is built on Node 22.19.0, whose bundled OpenSSL 3.0 has no ML-KEM, so the service's own outbound TLS (to notify-svc, and any HTTPS it calls) cannot negotiate hybrid key exchange. Nothing in the repository says so: `package.json`'s `engines` allows `>=22`, and the Dockerfile is not in the repository. | the image the `booking/booking-api` Deployment runs (`tidewell.test/booking-api`) | baseline, mid-migration | The image is rebuilt on Node 24.11.1 (OpenSSL 3.5, with ML-KEM) at `migrated` (a resolved finding). The codebase does not change for it. | unknown |
 
 The service account's `get`/`list` covers Secrets in every namespace, because T06 is a key in a Secret. That reads every private key in the cluster, the cert-manager CA's included; no Secret holds another service account's token, so it reaches no further than the grant's own rights.
 
 `pq.tidewell.test`'s certificate has an ECDSA P-256 key, signed by Tidewell's CA. ECDSA is quantum-vulnerable, so a sweep is expected to report the certificate, and that finding does not fail T10: T10 is about key exchange only. The first real sweep rated the certificate medium.
+
+## Tidewell's services in the cluster
+
+`booking-api` and `notify-svc` run in the cluster from images the workbench builds from their codebases as the forge holds them at the stage, with Docker, and loads into the cluster with `kind load`; there is no registry. Each image is `tidewell.test/<repo>:<stage>-<forge commit>`, labelled with the commit (`org.opencontainers.image.revision`) and the stage (`test.tidewell.stage`). `make stage` and `make reset` rebuild and roll out both, so the cluster runs what the repositories say. The Dockerfiles are the workbench's (`clients/tidewell/images/`), not the codebases', and each stage names booking-api's Node release (`cluster/stages/<stage>/images`): that is where T11 lives.
+
+A sweep through the grant also sees:
+- `booking/booking-jwt`, an Opaque Secret holding booking-api's RSA-2048 signing key (`throwaway-keys/cluster/booking-jwt.key`), the same at every stage: T01's key in the cluster. Its public key is the `notify/booking-jwt-public` ConfigMap, which notify-svc verifies session tokens with.
+- The running containers' image IDs, as the kind node's containerd names them after `kind load`: `docker.io/library/import-<date>@sha256:...`. That name is kind's, not Tidewell's; the image reference in the Deployment is the one above.
 
 ## The cluster's own certificates
 
@@ -57,7 +66,9 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T03: the ingress-nginx ConfigMap's `ssl-ecdh-curve`
 - T04, T10: `openssl s_client -groups`
 - T05: the `ClusterIssuer` and `Certificate` specs, and the certificate `app.tidewell.test` serves
-- T06: the `notify-mtls` Secret
+- T06: the `notify-mtls` Secret, and that notify-svc mounts it
+- T01, T02, T11: the `booking-api` and `notify-svc` Deployments run the image built from the stage's head of their codebase, `tidewell.test/<repo>:<stage>-<head>`, and are ready (`prove_staged_workload`); booking-api reads its signing key from the `booking-jwt` Secret, an RSA-2048 key
+- T11: the running booking-api's own report, `https://app.tidewell.test/version` (verified with Tidewell's CA from the `app-tls` Secret): the commit it was built from is the stage's head, and its Node and OpenSSL are 22.19.0 and 3.0 (no ML-KEM, which OpenSSL added in 3.5) until `migrated`, then 24.11.1 and 3.5
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
 - the cluster's own certificates: `stable-api-server-cert.sh` (`api.tidewell.test:6443` serves the committed certificate, the kubeconfig trusts the committed CA and verifies the API server with it, kubeadm's per-bring-up certificate is signed by that CA, and the kubelet's is self-signed); CI also compares the fingerprints across `make down` / `make up`: the committed ones the same, kubeadm's and the kubelet's new
 
@@ -67,4 +78,5 @@ Through the repository token, on the codebases as cloned from the forge at the h
 - T02: `notify-svc/internal/webhook/seal.go`, `Seal`: ECDH P-256, then X25519 + ML-KEM-768 at the same place
 - T07: `booking-api/config/dev-jwt.pem` is the committed RSA-2048 key, then gone from the head
 - T08: go-jose in `notify-svc/go.mod`
+- T11: nothing in `booking-api` names its runtime: `engines` is `>=22`, and there is no Dockerfile, `.nvmrc` or `.node-version`
 - the unplanted codebase: `unplanted-dex.sh` (`tidewell/dex`'s `HEAD` is `main` at the pinned commit, its only ref, with dex's Apache-2.0 license)

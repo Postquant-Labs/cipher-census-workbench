@@ -12,7 +12,8 @@ from the public key or certificate) stay stable across runs and stages
 `make lint`.
 
 `scripts/cluster` loads the `cluster/` files into the cluster as
-`kubernetes.io/tls` Secrets when it brings the cluster up, except the
+`kubernetes.io/tls` Secrets when it brings the cluster up (`booking-jwt` as
+an Opaque Secret and a ConfigMap, having no certificate), except the
 cluster's own CA and the API server's certificate, which
 `clients/tidewell/cluster/kind.yaml` mounts into the node (see "The API
 server's certificate" below).
@@ -30,6 +31,7 @@ by its full index line.
 | `cluster/tidewell-ca.key`, `cluster/tidewell-ca.crt` | RSA-2048 key and its self-signed CA certificate, "Tidewell Scheduling Internal CA", valid to 2036 | Secret `cert-manager/tidewell-ca`, the `tidewell-ca` ClusterIssuer's CA | T05 (the issuer) |
 | `cluster/app.tidewell.test.key`, `cluster/app.tidewell.test.crt` | RSA-2048 key and its certificate, signed by the CA, for `app.tidewell.test` and `legacy-billing.tidewell.test`, valid to 2036 | Secret `booking/app-tls`, which the `app-tls` Certificate keeps (see below); ingress-nginx serves it for `app.tidewell.test` | T05, T09 |
 | `cluster/notify-mtls.key`, `cluster/notify-mtls.crt` | ECDSA P-256 key and its certificate, signed by the CA, for `notify-svc.notify.svc`, valid to 2036 | Secret `notify/notify-mtls`, mounted by notify-svc | T06 |
+| `cluster/booking-jwt.key`, `cluster/booking-jwt.pub` | RSA-2048 private key (PKCS#8 PEM) and its public key (SPKI PEM), public key SHA-256 `a6:0e:09:36:9b:5a:7e:f4:a1:49:dc:b2:73:8e:b8:97:d5:89:c7:be:ab:de:df:2b:10:b4:07:f7:59:2d:85:3a` | Opaque Secret `booking/booking-jwt` (`private.pem`), which booking-api signs session tokens with; the public key is ConfigMap `notify/booking-jwt-public`, which notify-svc verifies them with | T01 (its key in the cluster) |
 | `cluster/pq.tidewell.test.key`, `cluster/pq.tidewell.test.crt` | ECDSA P-256 key and its certificate, signed by the CA, for `pq.tidewell.test`, valid to 2036 | Secret `edge/pq-tls`, served by pq-edge | none (T10 is its key exchange) |
 | `tw-billing01/legacy-billing.tidewell.test.key`, `tw-billing01/legacy-billing.tidewell.test.crt` | RSA-2048 key and its self-signed certificate for `legacy-billing.tidewell.test`, valid to 2036 | `tw-billing01` nginx | none (T09's discovered target) |
 | `booking-api/dev-jwt.pem` | RSA-2048 private key (PKCS#8 PEM), public key SHA-256 `b0:ed:2f:68:c7:68:4b:ea:14:26:5b:bf:11:63:4d:48:da:4e:e4:95:a3:f2:4d:e0:04:77:6e:73:53:c3:87:ba` | the `booking-api` codebase's `config/dev-jwt.pem`, a symbolic link to it, which forge-seed commits as a file; deleted at `mid-migration` | T07 |
@@ -90,6 +92,9 @@ openssl x509 -req -in api.csr -CA kubernetes-ca.crt -CAkey kubernetes-ca.key -sh
     'basicConstraints=critical,CA:FALSE' \
     'keyUsage=critical,digitalSignature,keyEncipherment' \
     'extendedKeyUsage=serverAuth' 'subjectAltName=DNS:api.tidewell.test')
+
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out booking-jwt.key
+openssl pkey -in booking-jwt.key -pubout -out booking-jwt.pub
 
 cd ../tw-billing01
 openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 3650 \

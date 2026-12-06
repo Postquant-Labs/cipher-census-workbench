@@ -109,7 +109,7 @@ what the manifest says for that stage.
 | Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
-| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10 |
+| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10; and the running booking-api and notify-svc (T01, T02, T11) |
 | Tidewell Scheduling | `tw-billing01` (nginx), in no grant | `legacy-billing.tidewell.test` (HTTPS) | none: the discovered target of T09 |
 
 `hv-ftp01` is a **discovered target**: it runs on the workbench network, but
@@ -125,7 +125,7 @@ is reachable, serves that key, and is named in and reached by no grant.
 | Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05 |
 | Harrow & Vale Logistics | `harrow-vale/dispatch` (Java), staged | H06, H09 |
 | Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
-| Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07 |
+| Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07 (T11 is in its image) |
 | Tidewell Scheduling | `tidewell/notify-svc` (Go), staged | T02, T08 |
 | Tidewell Scheduling | `tidewell/dex` (Go), [dexidp/dex](https://github.com/dexidp/dex), unplanted | none: real findings |
 | Harrow & Vale Logistics | `harrow-vale/node-oidc-provider` (Node), [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider), unplanted | none: real findings |
@@ -133,16 +133,15 @@ is reachable, serves that key, and is named in and reached by no grant.
 The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
 provider's, and holds every client's codebases.
 
-Tidewell's booking-api and notify-svc are on the forge, where
-their planted problems are; in the cluster, placeholders answer in their
-place (notify-svc's holding the `notify-mtls` Secret, T06), since the
-cluster's planted problems are in the ingress and its Secrets.
+Tidewell's booking-api and notify-svc are on the forge, and run in its
+cluster built from there: see "Tidewell's services" below.
 
 ### Tidewell's cluster
 
-`scripts/cluster up` (run by `make up`, after the compose services are up)
-creates a one-node kind cluster named `<project>-tidewell` from
-`clients/tidewell/cluster/kind.yaml`, if it is not there, and brings it to
+`scripts/cluster up` (run by `make up`, after the compose services are up
+and the forge is seeded) creates a one-node kind cluster named
+`<project>-tidewell` from `clients/tidewell/cluster/kind.yaml`, if it is not
+there, and brings it to
 Tidewell's recorded stage. `make down` deletes it (`scripts/cluster down`),
 and fails if its node, its network or its admin kubeconfig is left.
 
@@ -157,7 +156,8 @@ and fails if its node, its network or its admin kubeconfig is left.
   cert-manager 1.21, from their pinned manifests, then Tidewell's own objects
   in `clients/tidewell/cluster/base/`: its namespaces, the grant, the
   `tidewell-ca` ClusterIssuer, booking-api behind `app.tidewell.test`,
-  notify-svc, and pq-edge behind `pq.tidewell.test`. Everything is applied
+  notify-svc (both built from their codebases, below), and pq-edge behind
+  `pq.tidewell.test`. Everything is applied
   server-side, so `make up` again re-applies it without disturbing a stage.
 - **Keys.** Every key and certificate in a Secret is committed, under
   `clients/tidewell/throwaway-keys/cluster/`, and loaded by `scripts/cluster`.
@@ -206,14 +206,36 @@ and fails if its node, its network or its admin kubeconfig is left.
   `ssl-ecdh-curve` puts `X25519MLKEM768` first (T03), so
   `app.tidewell.test` negotiates hybrid key exchange (T04). The hook also
   pushes the stage's commits to Tidewell's codebases on the forge (see "A
-  codebase that changes between stages"), and its `--check` refuses a stage
-  with no directory here before `make stage` records anything.
+  codebase that changes between stages"), then rebuilds and rolls out
+  Tidewell's services from them, and its `--check` refuses a stage with no
+  directory here, or none with an `images` file, before `make stage` records
+  anything.
+- **Tidewell's services.** booking-api and notify-svc run images built from
+  their codebases as the forge holds them at the client's stage:
+  `scripts/cluster` (`build_images`, on `make up`, `make stage` and
+  `make reset`) fetches each codebase's `main` from the forge
+  (`forge-seed --head` and `--archive`), builds it with Docker and the
+  workbench's Dockerfile, `clients/tidewell/images/<repo>/Dockerfile`, with
+  the stage's build arguments, `clients/tidewell/cluster/stages/<stage>/images`
+  (booking-api's Node release: T11), and loads it into the cluster with
+  `kind load`: there is no registry, and bring-up still needs only Docker
+  (the builds pull the base images and the codebases' dependencies). The
+  image is `tidewell.test/<repo>:<stage>-<forge commit>`, labelled with the
+  commit and the stage, and booking-api reports the commit, its Node and its
+  OpenSSL at `https://app.tidewell.test/version`. The Dockerfiles are the
+  workbench's, not the codebases', so nothing in a repository names the
+  release an image runs on. The T01, T02 and T11 self-checks prove, through
+  the grant, that each Deployment runs the image built from its stage's head
+  and is ready (`prove_staged_workload`, `checks/lib.sh`). The forge is
+  seeded before the cluster comes up, for that.
 
 To add a stage to the cluster: add `clients/tidewell/cluster/stages/<stage>/`
 with the whole of the stage-dependent configuration (to put
 `X25519MLKEM768` in front of `app.tidewell.test`, a copy of the baseline's
 ingress-nginx ConfigMap with `ssl-ecdh-curve: X25519MLKEM768:X25519:prime256v1`),
-and branch the self-checks on `client_stage tidewell`. An object that exists
+and an `images` file naming its build arguments (a copy of the previous
+stage's, if nothing changes), and branch the self-checks on
+`client_stage tidewell`. An object that exists
 only from some stage on (a Deployment that a later stage adds) also needs
 removing when going back to baseline: server-side apply drops fields, not
 objects.
@@ -237,6 +259,7 @@ clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/
 clients/unplanted-codebases    the unplanted codebases' pins, one per line
 clients/<client>/codebase-stages/<repo>/<stage>/  that stage's commits to it, as patches
 clients/<client>/stage-apply   the client's stage hook (Harrow & Vale's pushes stage commits)
+clients/tidewell/images/<repo>/   the Dockerfile Tidewell's service is built from, in its cluster
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage

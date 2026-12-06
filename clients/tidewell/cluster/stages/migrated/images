@@ -1,0 +1,9 @@
+# The images Tidewell's services are built on at migrated: one line per
+# codebase, "<repo> <build-arg>=<value>", passed to its Dockerfile
+# (clients/tidewell/images/<repo>/) by scripts/cluster (build_images). A
+# codebase with no line here has no build argument that changes by stage.
+#
+# T11, resolved: Node 24.11.1, whose bundled OpenSSL 3.5 has ML-KEM, so
+# booking-api's own outbound TLS can offer X25519MLKEM768. Nothing in the codebase
+# changes for it (package.json's engines is still ">=22").
+booking-api NODE_BASE_IMAGE=node:24.11.1-alpine@sha256:682368d8253e0c3364b803956085c456a612d738bd635926d73fa24db3ce53d7

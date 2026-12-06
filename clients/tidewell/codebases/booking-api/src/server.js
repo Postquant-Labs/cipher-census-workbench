@@ -5,11 +5,23 @@ const config = require('./config');
 const bookings = require('./bookings');
 const tokens = require('./auth/tokens');
 const { requireSession } = require('./auth/middleware');
+const { version } = require('../package.json');
 
 const app = express();
 app.use(express.json());
 
 app.get('/healthz', (req, res) => res.send('ok'));
+
+// What is running, for the status page: the release, the commit it was built
+// from (REVISION, which the image build sets) and the runtime under it.
+app.get('/version', (req, res) => {
+  res.json({
+    version,
+    revision: process.env.REVISION || null,
+    node: process.versions.node,
+    openssl: process.versions.openssl,
+  });
+});
 
 // Tidewell's SSO sits in front of /sessions and passes on who signed in.
 app.post('/sessions', (req, res) => {

@@ -1,21 +1,15 @@
-# booking-api, behind app.tidewell.test.
+# booking-api, behind app.tidewell.test: Tidewell's booking API (Node), whose
+# code is on the forge as tidewell/booking-api (T01, T07).
 #
-# booking-api's code (Node) is on the forge, as tidewell/booking-api, where its
-# planted problems are (T01, T07). Here a placeholder answers in its place:
-# the planted problems here are in the ingress, not the service (T04, T05,
-# T09).
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: booking-api-placeholder
-  namespace: booking
-data:
-  default.conf: |
-    server {
-      listen 8080;
-      location / { return 200 "booking-api (placeholder)\n"; }
-    }
----
+# Its image is built from that codebase as the forge holds it at the client's
+# stage, and loaded into the cluster (scripts/cluster, build_images):
+# @image@ and @image-id@ are filled in there, with
+# tidewell.test/booking-api:<stage>-<forge commit> and the image's ID (so a
+# rebuilt image is rolled out). Built on the stage's Node release (T11).
+#
+# T01's workload: it signs session tokens with RS256, with the RSA-2048 key in
+# the booking-jwt Secret (loaded by scripts/cluster from
+# throwaway-keys/cluster/booking-jwt.key), the same at every stage.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,19 +22,25 @@ spec:
   template:
     metadata:
       labels: {app: booking-api}
+      annotations:
+        tidewell.test/image-id: "@image-id@"
     spec:
       containers:
         - name: booking-api
-          image: nginx:1.29.8-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+          image: "@image@"
+          imagePullPolicy: Never # loaded into the cluster; there is no registry
           ports: [{containerPort: 8080}]
+          env:
+            - {name: JWT_PRIVATE_KEY_FILE, value: /etc/booking-jwt/private.pem}
+            - {name: NOTIFY_URL, value: https://notify-svc.notify.svc}
           readinessProbe:
-            httpGet: {path: /, port: 8080}
+            httpGet: {path: /healthz, port: 8080}
             periodSeconds: 2
           volumeMounts:
-            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: jwt, mountPath: /etc/booking-jwt, readOnly: true}
       volumes:
-        - name: conf
-          configMap: {name: booking-api-placeholder}
+        - name: jwt
+          secret: {secretName: booking-jwt}
 ---
 apiVersion: v1
 kind: Service

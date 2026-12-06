@@ -18,16 +18,27 @@
 # field that changes between stages, at that stage's values.
 #   T03, T04 - ingress-nginx's TLS groups for app.tidewell.test gain
 #              X25519MLKEM768 from mid-migration on.
+# And it rebuilds booking-api and notify-svc from their codebases as the
+# forge now holds them, with the stage's base images
+# (clients/tidewell/cluster/stages/<stage>/images), and rolls them out, so
+# the cluster runs what the repositories say (T01, T02).
+#   T11 - booking-api's image moves from Node 22.19.0 (OpenSSL 3.0, no
+#         ML-KEM) to Node 24.11.1 (OpenSSL 3.5) at migrated.
 #
 # stage-apply --check STAGE succeeds if STAGE can be applied: a stage whose
-# cluster configuration, clients/tidewell/cluster/stages/<stage>/, exists.
+# cluster configuration, clients/tidewell/cluster/stages/<stage>/, exists,
+# with its images.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
 if [ "${1-}" = --check ]; then
   [ $# -eq 2 ] || { echo "usage: stage-apply --check STAGE" >&2; exit 2; }
-  [ -d "$here/cluster/stages/$2" ] && exit 0
-  echo "tidewell's cluster has no configuration for $2 ($here/cluster/stages/$2/)" >&2
+  if [ ! -d "$here/cluster/stages/$2" ]; then
+    echo "tidewell's cluster has no configuration for $2 ($here/cluster/stages/$2/)" >&2
+    exit 1
+  fi
+  [ -f "$here/cluster/stages/$2/images" ] && exit 0
+  echo "tidewell's cluster has no images for $2 ($here/cluster/stages/$2/images)" >&2
   exit 1
 fi
 

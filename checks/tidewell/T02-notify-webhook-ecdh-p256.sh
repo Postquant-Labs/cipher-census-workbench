@@ -3,6 +3,8 @@
 # function, at the same place, agrees with a hybrid X25519 + ML-KEM-768 KEM
 # instead. Proved on the codebase as the sweeper sees it: cloned from the
 # forge with Tidewell's repository token, at the head the client's stage says.
+# And in the cluster, through the grant: the notify-svc Deployment runs an
+# image built from that head, ready.
 # See clients/tidewell/MANIFEST.md.
 source "$(dirname "$0")/../lib.sh"
 
@@ -44,3 +46,6 @@ case $stage in
     ;;
   *) fail "unknown stage for tidewell: $stage" ;;
 esac
+
+say "the running workload, through the grant:"
+prove_staged_workload tidewell notify notify-svc "$(git rev-parse HEAD)"

@@ -23,12 +23,13 @@ STAGE ?=
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
 
-up: ## Build and start the workbench and Tidewell's cluster, and seed the forge; returns once all serve
+up: ## Build and start the workbench, seed the forge, and bring up Tidewell's cluster; returns once all serve
 	@# Before the forge starts: it mounts the clones (.tools/unplanted).
 	@scripts/fetch unplanted >/dev/null
 	$(COMPOSE) up --detach --build --wait
-	@$(SCRIPT_ENV) scripts/cluster up
 	$(MAKE) --no-print-directory seed
+	@# After seeding: the cluster runs Tidewell's services built from the forge.
+	@$(SCRIPT_ENV) scripts/cluster up
 
 seed: ## Seed the forge with the clients' codebases (unplanted ones included) and tokens (idempotent; `make up` runs it)
 	@scripts/fetch unplanted >/dev/null

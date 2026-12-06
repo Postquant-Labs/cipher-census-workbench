@@ -1,21 +1,26 @@
 # notify-svc, reached only inside the cluster, over mTLS with the notify-mtls
 # Secret (T06: an ECDSA P-256 key, loaded by scripts/cluster from
-# throwaway-keys/cluster/notify-mtls.*).
+# throwaway-keys/cluster/notify-mtls.*), mounted where it reads it
+# (/etc/notify-mtls).
 #
-# notify-svc's code (Go) is on the forge, as tidewell/notify-svc, where its
-# planted problems are (T02, T08). Here a placeholder runs in its place,
-# holding the Secret where the service reads it (/etc/notify-mtls).
+# Its code (Go) is on the forge, as tidewell/notify-svc (T02, T08). Its image
+# is built from that codebase as the forge holds it at the client's stage,
+# and loaded into the cluster (scripts/cluster, build_images): @image@ and
+# @image-id@ are filled in there, with tidewell.test/notify-svc:<stage>-<forge
+# commit> and the image's ID. T02's workload: it seals webhooks as that
+# stage's internal/webhook/seal.go does.
+#
+# It verifies booking-api's session tokens with booking-api's public key
+# (throwaway-keys/cluster/booking-jwt.pub, loaded by scripts/cluster as the
+# booking-jwt-public ConfigMap). No customer has registered a webhook here.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: notify-svc-placeholder
+  name: notify-subscriptions
   namespace: notify
 data:
-  default.conf: |
-    server {
-      listen 8080;
-      location / { return 200 "notify-svc (placeholder)\n"; }
-    }
+  subscriptions.json: |
+    []
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -29,22 +34,29 @@ spec:
   template:
     metadata:
       labels: {app: notify-svc}
+      annotations:
+        tidewell.test/image-id: "@image-id@"
     spec:
       containers:
         - name: notify-svc
-          image: nginx:1.29.8-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
-          ports: [{containerPort: 8080}]
+          image: "@image@"
+          imagePullPolicy: Never # loaded into the cluster; there is no registry
+          ports: [{containerPort: 8443}]
+          # Its /healthz asks for a client certificate, as every call does.
           readinessProbe:
-            httpGet: {path: /, port: 8080}
+            tcpSocket: {port: 8443}
             periodSeconds: 2
           volumeMounts:
-            - {name: conf, mountPath: /etc/nginx/conf.d}
             - {name: mtls, mountPath: /etc/notify-mtls, readOnly: true}
+            - {name: booking-jwt, mountPath: /etc/booking-jwt, readOnly: true}
+            - {name: subscriptions, mountPath: /etc/notify, readOnly: true}
       volumes:
-        - name: conf
-          configMap: {name: notify-svc-placeholder}
         - name: mtls
           secret: {secretName: notify-mtls}
+        - name: booking-jwt
+          configMap: {name: booking-jwt-public}
+        - name: subscriptions
+          configMap: {name: notify-subscriptions}
 ---
 apiVersion: v1
 kind: Service
@@ -53,4 +65,4 @@ metadata:
   namespace: notify
 spec:
   selector: {app: notify-svc}
-  ports: [{name: http, port: 80, targetPort: 8080}]
+  ports: [{name: https, port: 443, targetPort: 8443}]

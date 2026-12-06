@@ -325,6 +325,46 @@ grant_kubectl() {
   return "$rc"
 }
 
+# Workloads built from staged codebases -----------------------------------
+#
+# A client's service in its cluster runs an image the workbench built from
+# the service's codebase as the forge held it at the client's stage, named
+# <client>.test/<repo>:<stage>-<forge commit> (scripts/cluster, build_images)
+# and loaded into the cluster (there is no registry).
+
+# prove_staged_workload CLIENT NAMESPACE REPO HEAD
+# Proves through CLIENT's grant that the Deployment REPO in NAMESPACE runs an
+# image CLIENT built from REPO's codebase at HEAD, the forge commit of
+# CLIENT's current stage (as clone_staged_codebase proved it), and not a
+# stock image such as nginx: its one container's image is
+# <client>.test/REPO:<stage>-HEAD; the Deployment has rolled out (every
+# replica updated, ready and available); and every pod of it, but those
+# being deleted, runs that image and is ready.
+prove_staged_workload() {
+  local client=$1 ns=$2 repo=$3 head=$4 stage want deploy image pods bad
+  stage=$(client_stage "$client")
+  want=$client.test/$repo:$stage-$head
+  deploy=$(grant_kubectl "$client" -n "$ns" get deployment "$repo" -o json) \
+    || fail "the grant cannot read the Deployment $ns/$repo"
+  image=$(jq -r '[.spec.template.spec.containers[].image] | join(" ")' <<<"$deploy")
+  [ "$image" = "$want" ] \
+    || fail "$ns/$repo runs '$image', not $want (built from $client/$repo at $stage)"
+  jq -e '.spec.replicas as $n
+         | .metadata.generation == .status.observedGeneration and $n > 0
+           and ([.status.updatedReplicas, .status.readyReplicas, .status.availableReplicas]
+                | all(. == $n))' <<<"$deploy" >/dev/null \
+    || fail "$ns/$repo has not rolled out: $(jq -c '{generation: .metadata.generation, status: .status}' <<<"$deploy")"
+  pods=$(grant_kubectl "$client" -n "$ns" get pods -l "app=$repo" -o json \
+           | jq '[.items[] | select(.metadata.deletionTimestamp == null)]') \
+    || fail "the grant cannot list $ns/$repo's pods"
+  [ "$(jq length <<<"$pods")" -gt 0 ] || fail "$ns/$repo has no pods"
+  bad=$(jq -r --arg want "$want" '.[] | select(
+          ([.status.containerStatuses[]? | select(.ready and .image == $want)] | length) == 0)
+        | "\(.metadata.name): \([.status.containerStatuses[]? | "\(.image) ready=\(.ready)"] | join(", "))"' <<<"$pods")
+  [ -z "$bad" ] || fail "$ns/$repo has pods not running $want, ready: $bad"
+  say "$ns/$repo runs $want, built from $client/$repo at its $stage head; $(jq length <<<"$pods") pod(s), all ready"
+}
+
 # Discovered targets ------------------------------------------------------
 
 # prove_no_grant_names TARGET NAMES

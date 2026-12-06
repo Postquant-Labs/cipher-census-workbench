@@ -5,9 +5,9 @@
 # commits from clients/tidewell/codebase-stages/<repo>/<stage>/. Their authors
 # and dates are fixed, so these are the same on every machine: change a
 # codebase or a stage's commits, and its heads here change with it.
-booking-api baseline 6a26b60deb5e22750b530cc1c9c8d5b29a78306e
-booking-api mid-migration 7c6a9eb3b05e1c735cf94454a4f361783dd84262
-booking-api migrated 7c6a9eb3b05e1c735cf94454a4f361783dd84262
+booking-api baseline d4b911ced2c1e370076737d04b055924bd37d9a0
+booking-api mid-migration 1c782dbe6f580647ffbbb050bab090647a61cad7
+booking-api migrated 1c782dbe6f580647ffbbb050bab090647a61cad7
 notify-svc baseline 2639fc3bc017adb2b97446bc0d4c19041d0af71a
 notify-svc mid-migration 2639fc3bc017adb2b97446bc0d4c19041d0af71a
 notify-svc migrated 57bc4b231764a907e0cbc8890c349914c3e20950

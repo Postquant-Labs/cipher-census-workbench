@@ -33,6 +33,12 @@
 # applied on the baseline in stage order, and `main` is fast-forwarded to the
 # result, never forced (stage_codebase).
 #
+# `forge-seed --head CLIENT REPO` prints the SHA of CLIENT/REPO's `main`, and
+# `forge-seed --archive CLIENT REPO SHA` writes that commit's tree to stdout as
+# a tar, refusing unless `main` is still SHA: scripts/cluster builds a
+# client's images from them, so an image is built from the codebase as the
+# forge holds it.
+#
 # `forge-seed --empty` deletes every organization's repositories (the forge
 # holds no others), keeping users, organizations and tokens; `make reset` runs
 # it, then seeds again.
@@ -334,6 +340,32 @@ empty_forge() {
   done
 }
 
+# head_of ORG REPO: prints the SHA of ORG/REPO's `main`.
+head_of() {
+  api "$ADMIN" GET "/repos/$1/$2/branches/main" | jq -er .commit.id \
+    || die "$1/$2 has no main"
+}
+
+# archive_codebase ORG REPO SHA: writes the tree of ORG/REPO's `main` to
+# stdout as a tar (git archive), fetched from the forge; dies unless `main` is
+# SHA.
+archive_codebase() {
+  local org=$1 repo=$2 want=$3 work
+  work=$(mktemp -d)
+  (
+    # shellcheck disable=SC2064 # removed on any exit, including a die
+    trap "rm -rf '$work'" EXIT
+    cd "$work"
+    export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    git init --quiet --bare
+    git -c "http.extraHeader=Authorization: $(basic_auth "$ADMIN")" \
+      fetch --quiet "$FORGE/$org/$repo.git" main
+    [ "$(git rev-parse FETCH_HEAD)" = "$want" ] \
+      || die "$org/$repo main is $(git rev-parse FETCH_HEAD), not $want"
+    git archive --format=tar FETCH_HEAD
+  )
+}
+
 # wait_for_branch ORG/REPO BRANCH SHA: the forge indexes a push in the
 # background; waits until its API reports BRANCH at SHA.
 wait_for_branch() {
@@ -412,8 +444,12 @@ main() {
     --stage) [ $# -eq 3 ] || die "usage: forge-seed --stage CLIENT STAGE"
       stage_client "$2" "$3"; return ;;
     --empty) empty_forge; return ;;
+    --head) [ $# -eq 3 ] || die "usage: forge-seed --head CLIENT REPO"
+      head_of "$2" "$3"; return ;;
+    --archive) [ $# -eq 4 ] || die "usage: forge-seed --archive CLIENT REPO SHA"
+      archive_codebase "$2" "$3" "$4"; return ;;
     '') ;;
-    *) die "usage: forge-seed [--state | --stage CLIENT STAGE | --empty]" ;;
+    *) die "usage: forge-seed [--state | --stage CLIENT STAGE | --empty | --head CLIENT REPO | --archive CLIENT REPO SHA]" ;;
   esac
   ensure_admin
   for dir in "$CLIENTS"/*/; do

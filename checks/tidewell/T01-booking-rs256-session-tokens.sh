@@ -3,7 +3,10 @@
 # post-quantum algorithm, so the fix is blocked. The interim action is the
 # tokens' lifetime, 24h at baseline and 1h from mid-migration on, on the same
 # line. Proved on the codebase as the sweeper sees it: cloned from the forge
-# with Tidewell's repository token, at the head the client's stage says.
+# with Tidewell's repository token, at the head the client's stage says. And
+# in the cluster, through the grant: the booking-api Deployment runs an image
+# built from that head, ready, and signs with the RSA-2048 key in the
+# booking-jwt Secret.
 # See clients/tidewell/MANIFEST.md.
 source "$(dirname "$0")/../lib.sh"
 
@@ -50,3 +53,21 @@ case $stage in
   *) fail "unknown stage for tidewell: $stage" ;;
 esac
 line_at . "$file" 21 'expiresIn: LIFETIME,'
+
+say "the running workload, through the grant:"
+prove_staged_workload tidewell booking booking-api "$(git rev-parse HEAD)"
+deploy=$(grant_kubectl tidewell -n booking get deployment booking-api -o json) \
+  || fail "the grant cannot read the Deployment booking/booking-api"
+keyfile=$(jq -r '.spec.template.spec.containers[0].env[]? | select(.name == "JWT_PRIVATE_KEY_FILE") | .value' <<<"$deploy")
+# Where the booking-jwt Secret's private.pem is mounted in the container.
+secret_file=$(jq -r '.spec.template.spec as $p
+  | [$p.volumes[]? | select(.secret.secretName == "booking-jwt") | .name] as $v
+  | $p.containers[0].volumeMounts[]? | select(.name | IN($v[])) | .mountPath + "/private.pem"' <<<"$deploy")
+[ -n "$keyfile" ] && grep -qxF -- "$keyfile" <<<"$secret_file" \
+  || fail "booking-api's JWT_PRIVATE_KEY_FILE '$keyfile' is not the booking-jwt Secret's private.pem (mounted at: '$secret_file')"
+key=$(grant_kubectl tidewell -n booking get secret booking-jwt -o jsonpath='{.data.private\.pem}' | base64 -d) \
+  || fail "the grant cannot read the Secret booking/booking-jwt"
+text=$(openssl pkey -noout -text <<<"$key") || fail "booking/booking-jwt's private.pem is not a private key"
+grep -q 'Private-Key: (2048 bit' <<<"$text" && grep -q '^publicExponent' <<<"$text" \
+  || fail "booking/booking-jwt's private.pem is not an RSA-2048 key"
+say "it signs with $keyfile, the booking-jwt Secret's RSA-2048 key"
