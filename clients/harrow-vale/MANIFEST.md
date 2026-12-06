@@ -25,7 +25,7 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 | H07 | Customer-portal sessions use ECDH P-384. | `portal` (C#) | all | None. | unknown |
 | H08 | A client-auth PKCS#12 file is committed, with its password in config (secret exposure). | `portal/certs/client-auth.pfx`, `appsettings.json` | baseline, mid-migration | Removed at `migrated`. | unknown |
 | H09 | Bouncy Castle is in the dependency manifest (info). | `dispatch/pom.xml` | all | None. | unknown |
-| H10 | `known_hosts` on `hv-app01` names `hv-ftp01`. That host runs on the workbench but is in no grant, so it is a **discovered target**. | `hv-app01` | all | None. | unknown |
+| H10 | The system-wide `known_hosts` on `hv-app01` names `hv-ftp01`, and is world-readable, so the collector can read it through the grant. That host runs on the workbench but is in no grant, so it is a **discovered target**. | `hv-app01` `/etc/ssh/ssh_known_hosts` | all | None. | unknown |
 
 H01, H03 and H05 (and STARTTLS on `hv-mail01`) may be outside what the product detects today. They stay planted (ADR-0004).
 

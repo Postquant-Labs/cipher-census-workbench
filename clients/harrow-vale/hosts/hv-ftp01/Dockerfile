@@ -2,8 +2,9 @@
 # go by SFTP. Real sshd, with OpenSSH's SFTP server. It is a container, not a VM.
 #
 # It is on the workbench network but in no access grant: no `larkspur`
-# account, no authorized_keys. hv-app01's known_hosts names it (H10), so the
-# product reports it as a discovered target, and never touches it.
+# account, no authorized_keys. hv-app01's system-wide known_hosts names it
+# (H10), so the product reports it as a discovered target, and never touches
+# it.
 #
 # Its host key is committed (ADR-0002), so the known_hosts entry on hv-app01
 # holds the key it really serves.

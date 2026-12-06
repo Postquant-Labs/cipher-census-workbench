@@ -161,7 +161,8 @@ services:
     volumes:
       - stages:/workbench/stages:ro # applied on every start
     healthcheck:
-      # Tomcat's HTTPS, sshd, and the known_hosts entry for hv-ftp01 (H10)
+      # Tomcat's HTTPS, sshd, and the system-wide known_hosts entry for hv-ftp01,
+      # readable by the grant's account (H10)
       test: ["CMD", "/usr/local/bin/healthcheck"]
       interval: 2s
       timeout: 5s
@@ -187,7 +188,8 @@ services:
       retries: 15
 
   # hv-ftp01 is on the network but in no grant: a discovered target, which the
-  # product reports (hv-app01's known_hosts names it, H10) and never touches.
+  # product reports (hv-app01's system-wide known_hosts names it, H10) and
+  # never touches.
   hv-ftp01:
     build:
       context: .

@@ -133,12 +133,16 @@ what the manifest says for that stage.
 | Tidewell Scheduling | `tw-billing01` (nginx), in no grant | `legacy-billing.tidewell.test` (HTTPS) | none: the discovered target of T09 |
 
 `hv-ftp01` is a **discovered target**: it runs on the workbench network, but
-no access grant reaches it. `hv-app01`'s `known_hosts` names it, with its real
-host key, so the product reports it, and never touches it. The sweeper has no
-shell on `hv-app01`, so `hv-app01`'s healthcheck is what proves its
-`known_hosts` holds that entry (`ssh-keygen -F hv-ftp01`, checked against the
-key's fingerprint); the H10 self-check proves from the sweeper that `hv-ftp01`
-is reachable, serves that key, and is named in and reached by no grant.
+no access grant reaches it. `hv-app01`'s system-wide known_hosts
+(`/etc/ssh/ssh_known_hosts`, world-readable) names it, with its real host key,
+so the product's collector, running as the grant's account, can read it: the
+product reports it, and never touches it. The sweeper has no shell on
+`hv-app01`, so `hv-app01`'s healthcheck is what proves that file holds that
+entry, readable by the grant's account (`ssh-keygen -F hv-ftp01` run as
+`larkspur`, checked against the key's fingerprint), and that root's
+`known_hosts` does not; the H10 self-check proves from the sweeper that
+`hv-ftp01` is reachable, serves that key, and is named in and reached by no
+grant.
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|

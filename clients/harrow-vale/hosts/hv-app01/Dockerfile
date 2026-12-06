@@ -42,10 +42,12 @@ COPY --chmod=755 shared/ssh-grant/census shared/ssh-grant/sshd-healthy shared/ss
 COPY shared/ssh-grant/add-grant-account clients/harrow-vale/hosts/hv-app01/authorized_keys /tmp/grant/
 RUN sh /tmp/grant/add-grant-account /tmp/grant/authorized_keys && rm -r /tmp/grant
 
-# H10: root's known_hosts names hv-ftp01, where an administrator once pushed
-# dispatch files by SFTP. It holds hv-ftp01's real host key (the committed
-# one). The healthcheck requires it.
-COPY --chmod=600 clients/harrow-vale/hosts/hv-app01/known_hosts /root/.ssh/known_hosts
+# H10: the system-wide known_hosts names hv-ftp01, where an administrator once
+# pushed dispatch files by SFTP and listed it for every account, as many real
+# hosts do. It holds hv-ftp01's real host key (the committed one) and is
+# world-readable, so the grant's account (larkspur) can read it; root has no
+# known_hosts of its own. The healthcheck requires both.
+COPY --chmod=644 clients/harrow-vale/hosts/hv-app01/ssh_known_hosts /etc/ssh/ssh_known_hosts
 
 COPY --chmod=755 clients/harrow-vale/hosts/hv-app01/stage-apply clients/harrow-vale/hosts/hv-app01/start clients/harrow-vale/hosts/hv-app01/healthcheck /usr/local/bin/
 CMD ["start"]

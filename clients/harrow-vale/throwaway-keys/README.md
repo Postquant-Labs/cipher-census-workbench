@@ -18,7 +18,7 @@ from the public key or certificate) stay stable across runs and stages
 | `hv-mail01/ssh_host_rsa_key` (+ `.pub`) | RSA-3072 SSH host key, the host's only one | `hv-mail01` sshd | H02 |
 | `hv-mail01/dh1024.pem` | 1024-bit finite-field DH parameters | `hv-mail01` Postfix, at `baseline` and `mid-migration` (`/etc/postfix/dh1024.pem`) | H05 |
 | `hv-mail01/smtpd.key`, `hv-mail01/smtpd.crt` | RSA-2048 key and its self-signed certificate for `mail.harrowvale.test` (and `hv-mail01`), valid to 2036 | `hv-mail01` Postfix, for STARTTLS | none; RSA because TLS 1.2's DHE suites, through which H05 shows, all authenticate with RSA |
-| `hv-ftp01/ssh_host_ed25519_key` (+ `.pub`) | Ed25519 SSH host key, the host's only one, fingerprint `SHA256:HE8raoH7zn2D0zbz+q1K0eorj0r/6I/+7KBxziLjqLM` | `hv-ftp01` sshd; its public key is the entry in `hv-app01`'s `known_hosts` | none (H10's discovered target) |
+| `hv-ftp01/ssh_host_ed25519_key` (+ `.pub`) | Ed25519 SSH host key, the host's only one, fingerprint `SHA256:HE8raoH7zn2D0zbz+q1K0eorj0r/6I/+7KBxziLjqLM` | `hv-ftp01` sshd; its public key is the entry in `hv-app01`'s `/etc/ssh/ssh_known_hosts` | none (H10's discovered target) |
 | `portal/client-auth.pfx` | PKCS#12, password `hv-portal-2019` (in the portal's `appsettings.json`), holding an RSA-2048 key and its self-signed client-auth certificate for `portal.harrowvale.test`, valid to 2036 | the `portal` codebase on the forge, as `certs/client-auth.pfx`, at `baseline` and `mid-migration` | H08 |
 | `grants/grant-collector` (+ `.pub`) | Ed25519 SSH key, forced command, no forwarding or PTY on `hv-app01` and `hv-mail01` | the sweeper, as `larkspur@hv-app01` and `larkspur@hv-mail01` | none (the access grant) |
 
@@ -45,7 +45,7 @@ The SSH keys were generated once, with OpenSSH, by
 `ssh-keygen -t ed25519 -N '' -C 'hv-ftp01 host key (Harrow & Vale Logistics, throwaway)'`
 and `ssh-keygen -t ed25519 -N '' -C 'grant-collector (Harrow & Vale Logistics, throwaway)'`.
 `hv-ftp01`'s fingerprint is also held by `hosts/hv-app01/healthcheck` and the
-H10 self-check, and its public key is in `hosts/hv-app01/known_hosts`: change
+H10 self-check, and its public key is in `hosts/hv-app01/ssh_known_hosts`: change
 all of them together.
 
 `hv-mail01`'s DH parameters and STARTTLS certificate were generated once, with
