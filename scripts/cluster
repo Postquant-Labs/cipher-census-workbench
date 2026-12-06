@@ -66,6 +66,8 @@ name=$(tr '_' '-' <<<"$PROJECT")-tidewell
 node=$name-control-plane
 workbench_net=${PROJECT}_workbench
 aliases=(app.tidewell.test pq.tidewell.test api.tidewell.test)
+# What ingress-nginx publishes as every Ingress's load-balancer status (addons).
+ingress_address=app.tidewell.test
 admin_kubeconfig=$root/.cluster/$name.kubeconfig
 
 # kubectl ARGS...: kubectl as the cluster's admin, inside the node. Reads
@@ -244,13 +246,26 @@ addons() {
   ingress=$(scripts/fetch ingress-nginx)
   cert_manager=$(scripts/fetch cert-manager)
 
-  say "ingress-nginx (with ssl-passthrough, for pq.tidewell.test)"
-  # The controller passes connections through by SNI for an Ingress that asks
-  # (T10): --enable-ssl-passthrough, added after the kind manifest's last arg.
-  awk '
+  say "ingress-nginx (publishing $ingress_address, with ssl-passthrough for pq.tidewell.test)"
+  # The kind manifest's controller publishes localhost as every Ingress's
+  # load-balancer status, which a sweep through the grant would probe from
+  # the sweeper and find unreachable. It publishes $ingress_address instead,
+  # the node's name on the workbench network, where the sweeper reaches the
+  # ingress on 443: a name, not the node's Docker-assigned address, so it is
+  # the same on every bring-up. This runs on every `up`, and no stage's
+  # manifests touch the controller's args, so it holds across make stage and
+  # make reset (checks/tidewell/reachable-ingress-status.sh).
+  # And the controller passes connections through by SNI for an Ingress that
+  # asks (T10): --enable-ssl-passthrough, after the kind manifest's last arg.
+  awk -v address="$ingress_address" '
+    $0 == "        - --publish-status-address=localhost" {
+      print "        - --publish-status-address=" address
+      print "        - --enable-ssl-passthrough"
+      n++
+      next
+    }
     { print }
-    $0 == "        - --publish-status-address=localhost" { print "        - --enable-ssl-passthrough"; n++ }
-    END { if (n != 1) { print "scripts/cluster: ingress-nginx manifest: expected one --publish-status-address line, found " n > "/dev/stderr"; exit 1 } }
+    END { if (n != 1) { print "scripts/cluster: ingress-nginx manifest: expected one --publish-status-address=localhost line, found " n > "/dev/stderr"; exit 1 } }
   ' "$ingress" | apply upstream
 
   say "cert-manager"
@@ -305,8 +320,8 @@ workloads() {
 }
 
 wait_ready() {
-  local want got d
-  say "waiting for the workloads and the ingress certificate"
+  local want got d i
+  say "waiting for the workloads, the ingress certificate and the Ingresses' status"
   kubectl wait --for=condition=Ready clusterissuer/tidewell-ca --timeout=120s
   kubectl -n booking wait --for=condition=Ready certificate/app-tls --timeout=120s
   for d in booking/booking-api notify/notify-svc edge/pq-edge; do
@@ -320,6 +335,17 @@ wait_ready() {
     || die "cert-manager replaced the committed app.tidewell.test certificate in booking/app-tls; it must match the app-tls Certificate's spec"
   [ -z "$(kubectl -n booking get certificaterequests -o name)" ] \
     || die "cert-manager requested a new certificate for booking/app-tls; it must keep the committed one"
+  # ingress-nginx's leader writes the Ingresses' status, after a rollout once
+  # it is elected: wait until every Ingress publishes $ingress_address.
+  for ((i = 0; ; i++)); do
+    # One line per Ingress, holding its status entries (an Ingress with none
+    # is an empty line): the same name in every one.
+    got=$(kubectl get ingresses -A -o jsonpath='{range .items[*]}{range .status.loadBalancer.ingress[*]}{.hostname}{.ip} {end}{"\n"}{end}' \
+            | sed 's/ $//' | sort -u) || got=
+    [ "$got" != "$ingress_address" ] || break
+    [ "$i" -lt 90 ] || die "the Ingresses' load-balancer status is not $ingress_address: $(xargs <<<"$got")"
+    sleep 2
+  done
 }
 
 # require_committed_ca: fails unless kubeadm made the cluster under the committed

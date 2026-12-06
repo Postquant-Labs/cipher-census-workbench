@@ -8,8 +8,11 @@
 # an unplanted codebase at checks/<client>/unplanted-<repo>.sh. A certificate
 # of the workbench's own infrastructure that a sweep sees, and that must be the
 # same on every bring-up, has checks/<client>/stable-<slug>.sh (the forge's,
-# which belongs to no client, checks/forge/stable-forge-cert.sh). Pass manifest
-# IDs or prefixes (e.g. Q02 H03, grant, unplanted, stable) to run only those.
+# which belongs to no client, checks/forge/stable-forge-cert.sh). An address
+# the workbench's own infrastructure publishes, which a sweep follows, and
+# which the sweeper must reach, has checks/<client>/reachable-<slug>.sh. Pass
+# manifest IDs or prefixes (e.g. Q02 H03, grant, unplanted, stable, reachable)
+# to run only those.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)

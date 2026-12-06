@@ -42,6 +42,7 @@ The service account's `get`/`list` covers Secrets in every namespace, because T0
 
 A sweep through the grant also sees:
 - `booking/booking-jwt`, an Opaque Secret holding booking-api's RSA-2048 signing key (`throwaway-keys/cluster/booking-jwt.key`), the same at every stage: T01's key in the cluster. Its public key is the `notify/booking-jwt-public` ConfigMap, which notify-svc verifies session tokens with.
+- Every Ingress's load-balancer status: `app.tidewell.test`, the name the cluster's node has on the workbench network, where the sweeper reaches the ingress on 443. ingress-nginx publishes that name (`--publish-status-address`), not kind's default `localhost`, which a sweep would probe from the sweeper and report as unreachable; and a name rather than the node's Docker-assigned address, so it is the same on every bring-up and at every stage.
 - The running containers' image IDs, as the kind node's containerd names them after `kind load`: `docker.io/library/import-<date>@sha256:...`. That name is kind's, not Tidewell's; the image reference in the Deployment is the one above.
 
 ## The cluster's own certificates
@@ -70,6 +71,7 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T01, T02, T11: the `booking-api` and `notify-svc` Deployments run the image built from the stage's head of their codebase, `tidewell.test/<repo>:<stage>-<head>`, and are ready (`prove_staged_workload`); booking-api reads its signing key from the `booking-jwt` Secret, an RSA-2048 key
 - T11: the running booking-api's own report, `https://app.tidewell.test/version` (verified with Tidewell's CA from the `app-tls` Secret): the commit it was built from is the stage's head, and its Node and OpenSSL are 22.19.0 and 3.0 (no ML-KEM, which OpenSSL added in 3.5) until `migrated`, then 24.11.1 and 3.5
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
+- the ingress's published address: `reachable-ingress-status.sh` (every Ingress's load-balancer status names an address, none `localhost`, at which the sweeper reaches each of its hosts on 443, serving its own certificate)
 - the cluster's own certificates: `stable-api-server-cert.sh` (`api.tidewell.test:6443` serves the committed certificate, the kubeconfig trusts the committed CA and verifies the API server with it, kubeadm's per-bring-up certificate is signed by that CA, and the kubelet's is self-signed); CI also compares the fingerprints across `make down` / `make up`: the committed ones the same, kubeadm's and the kubelet's new
 
 Through the repository token, on the codebases as cloned from the forge at the head the stage says (`codebase-heads`):
