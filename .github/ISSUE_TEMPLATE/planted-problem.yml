@@ -1,0 +1,54 @@
+name: Suggest a planted problem
+description: Something wrong with the cryptography that you see in real client estates, for the workbench to plant in a fictional client.
+title: "[planted problem] <what is wrong>"
+labels: [needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us what you keep finding in real client estates, so the workbench can plant it as a **planted problem** in one of its fictional clients' systems or code, list it in that client's planted-problem manifest (`clients/<client>/MANIFEST.md`), and prove it with a self-check. Describe the kind of thing, not the place you saw it. Check the manifests first: a problem already planted needs no suggestion.
+
+        **This issue is public. Do not paste real keys, certificates, hostnames or customer details, and do not name a real company, a real person or where you work.** Describe the kind of host, service, codebase or config instead ("an internal Tomcat behind a load balancer", "a Go service's webhook code"). If you need an example, make one up, as the workbench does with its `.test` names and throwaway keys.
+  - type: textarea
+    id: what-is-wrong
+    attributes:
+      label: What is wrong with the cryptography
+      description: The weakness, in plain language, as a manifest row's "What is wrong" would say it.
+      placeholder: The search cluster's TLS certificate is signed with SHA-1.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where it lives in a real client estate
+      description: The kind of host, service, codebase or config it lives in, and the file, setting or code it is in. Never a real hostname, address or company.
+      placeholder: An internal Elasticsearch node's HTTP TLS certificate (`xpack.security.http.ssl`), issued years ago by an in-house CA.
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Fictional client it would fit
+      description: What each one runs is in its manifest, `clients/<client>/MANIFEST.md`, and in the README's "What's running".
+      options:
+        - Quillfeather Florist
+        - Harrow & Vale Logistics
+        - Tidewell Scheduling
+        - A new fictional client
+    validations:
+      required: true
+  - type: textarea
+    id: how-to-prove
+    attributes:
+      label: How to prove it with ordinary tools
+      description: How a self-check would show it is there, with ordinary tools (`openssl`, `ssh`, `ssh-keyscan`, `keytool`, `git`, `curl`, `kubectl`, and so on), never the product. Against a made-up name, not a real one.
+      placeholder: "`openssl s_client -connect search.example.test:9200 </dev/null | openssl x509 -noout -text` shows `Signature Algorithm: sha1WithRSAEncryption`."
+    validations:
+      required: true
+  - type: checkboxes
+    id: nothing-real
+    attributes:
+      label: Nothing real
+      options:
+        - label: This issue holds no real keys, certificates, hostnames or customer details, and names no real company, person or workplace.
+          required: true

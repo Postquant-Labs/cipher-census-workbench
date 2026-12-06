@@ -364,6 +364,7 @@ checks/<client>/codebase-heads each staged codebase's head SHA at each stage
 checks/forge/stable-forge-cert.sh  the forge serves HTTPS only, with the committed certificate
 clients/<client>/MANIFEST.md   the planted-problem manifest
 .github/ISSUE_TEMPLATE/product-gap.yml  the form for a product-gap issue
+.github/ISSUE_TEMPLATE/planted-problem.yml  the form for suggesting a planted problem
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
 clients/unplanted-codebases    the unplanted codebases' pins, one per line
@@ -624,6 +625,21 @@ docker compose --project-name cipher-census-workbench --progress quiet \
 ```
 
 and run the check.
+
+## Contributing
+
+If you see cryptography go wrong in real client estates, suggest it as a planted
+problem with the
+[Suggest a planted problem](https://github.com/Postquant-Labs/cipher-census-workbench/issues/new?template=planted-problem.yml)
+form: what is wrong, the kind of host, service, codebase or config it lives
+in, which fictional client it would fit, and how to prove it with ordinary
+tools. The issue is public and labelled `needs-triage`: never paste real keys,
+certificates, hostnames or customer details, or name a real company. A
+suggestion that is taken is planted, listed in its client's manifest and given
+a self-check (see "Adding a host or a planted problem").
+
+A planted problem a published sweep missed is a product gap, with its own form
+(see "Product gaps").
 
 ## Throwaway keys
 
