@@ -19,7 +19,7 @@ COPY --chmod=600 clients/quillfeather/throwaway-keys/qf-web01/ssh_host_ed25519_k
 COPY --chmod=644 clients/quillfeather/throwaway-keys/qf-web01/ssh_host_ed25519_key.pub /etc/ssh/
 COPY --chmod=644 shared/ssh-grant/sshd-grant.conf /etc/ssh/sshd_config.d/grant.conf
 COPY --chmod=644 clients/quillfeather/hosts/qf-web01/sshd.conf /etc/ssh/sshd_config.d/qf-web01.conf
-COPY --chmod=755 shared/ssh-grant/cipher-census-collector shared/ssh-grant/sshd-healthy /usr/local/bin/
+COPY --chmod=755 shared/ssh-grant/census shared/ssh-grant/sshd-healthy /usr/local/bin/
 COPY shared/ssh-grant/add-grant-account clients/quillfeather/hosts/qf-web01/authorized_keys /tmp/grant/
 RUN sh /tmp/grant/add-grant-account /tmp/grant/authorized_keys && rm -r /tmp/grant
 # nginx's entrypoint runs /docker-entrypoint.d/ hooks, then execs nginx.

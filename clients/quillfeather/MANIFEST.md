@@ -6,7 +6,7 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 
 **Access grants**
 - `grant-overprivileged`: an SSH key with no forced command, as a busy client would hand over. The product must **refuse** it and print the minimal `authorized_keys` line to use instead.
-- `grant-minimal`: the corrected, forced-command key. The sweep then runs.
+- `grant-minimal`: the corrected, forced-command key, installed with the line the product prints for client `Quillfeather Florist` (workbench ADR-0006). The sweep then runs.
 - A repository token for the `quillfeather` organization on the workbench forge, read-only: it clones the `shop` codebase and is refused a push.
 
 **Stages:** `baseline` only. Every planted problem is present at every sweep. Asking to stage Quillfeather to `baseline` changes nothing, and any other stage is refused.

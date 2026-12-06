@@ -5,7 +5,7 @@ DRAFT for review.
 Harrow & Vale Logistics is a fictional freight company with a legacy, host-based estate that Larkspur Managed IT runs. Its "hosts" are containers running real sshd, Tomcat and Postfix. They are not VMs (workbench decision Q14).
 
 **Access grants**
-- A forced-command SSH key on `hv-app01` and `hv-mail01`.
+- A forced-command SSH key on `hv-app01` and `hv-mail01`, installed with the line the product prints for client `Harrow & Vale Logistics` (workbench ADR-0006).
 - A repository token for the `harrow-vale` organization on the workbench forge.
 
 **Stages:** `baseline` → `mid-migration` → `migrated`

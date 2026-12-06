@@ -1,0 +1,21 @@
+# Mounts a locally built census, the licensed product's binary, over the stub
+# (shared/ssh-grant/census) on every host whose minimal SSH grant forces its
+# collector, so a sweep through those grants reaches the real collector.
+# Added to compose.yaml only by `make up CENSUS_BIN=<path>` (Makefile), which
+# sets CENSUS_BIN_PATH to that file's absolute path. The binary is
+# licensee-only: the workbench never commits or fetches it
+# (docs/adr/0006-host-grants-force-the-products-collector.md).
+
+x-census: &census
+  type: bind
+  source: ${CENSUS_BIN_PATH:?set CENSUS_BIN through make up CENSUS_BIN=<path>}
+  target: /usr/local/bin/census
+  read_only: true
+
+services:
+  qf-web01:
+    volumes: [*census]
+  hv-app01:
+    volumes: [*census]
+  hv-mail01:
+    volumes: [*census]

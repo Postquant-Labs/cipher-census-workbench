@@ -61,6 +61,26 @@ openssl s_client -connect shop.quillfeather.test:443 -tls1 -cipher 'DEFAULT:@SEC
 OpenSSL 3 refuses TLS 1.0 and 1.1 above security level 0, so both the hosts
 that plant legacy protocols and the sweeper's client use `@SECLEVEL=0`.
 
+### The real collector behind the SSH grants
+
+Each host's minimal SSH grant forces the line the product prints,
+`restrict,command="/usr/local/bin/census collect --client '<client>' --stdout"`
+(ADR-0006). The hosts carry a stub `census` there, which prints one line
+naming its host and arguments, so the self-checks run without the product.
+To sweep through those grants with a `census` you built yourself, mount it
+over the stub:
+
+```sh
+make up CENSUS_BIN=/path/to/census   # qf-web01, hv-app01 and hv-mail01
+```
+
+The binary must run on the hosts (Linux, the hosts' architecture; the
+product's static release build does). It is licensee-only, so the workbench
+never commits or fetches it. Pass `CENSUS_BIN` to every `make up`: one
+without it puts the stub back. `make check` passes either way: with the real
+collector, the grant self-checks accept one evidence bundle of the right
+client and host in place of the stub's line.
+
 Set `PROJECT=<name>` on any target to run a second copy side by side (for
 example in another git worktree). Tidewell's kind cluster is named after it,
 `<name>-tidewell`.
@@ -416,8 +436,9 @@ resolved and new findings (`harrow-vale/dispatch` and `harrow-vale/portal`,
 ### Adding an SSH access grant to a host
 
 Every host grant reuses `shared/ssh-grant/`, the pattern `qf-web01` set up
-(Q01): a forced command that runs the product's read-only collector, and a
-stub collector there so the restriction is testable without the product.
+(Q01): a forced command that runs the product's read-only collector, exactly
+as the product prints it (ADR-0006), and a stub `census` there so the
+restriction is testable without the product.
 
 1. In the host image, install `openssh-server`, delete the host keys the
    package generates, and copy in committed ones from the client's
@@ -427,31 +448,35 @@ stub collector there so the restriction is testable without the product.
    - `sshd-grant.conf` to `/etc/ssh/sshd_config.d/grant.conf`: keys only, no
      root. Forwarding and PTYs stay allowed server-wide on purpose, so what a
      self-check proves is the grant's own restriction.
-   - `cipher-census-collector` to `/usr/local/bin/`: the stub, which prints
-     one identifying line where the product's collector would run.
+   - `census` to `/usr/local/bin/`: the stub, which prints one identifying
+     line, naming its host and arguments, where the product's collector
+     would run. Add the host to `compose.census.yaml`, so
+     `make up CENSUS_BIN=<path>` mounts a real `census` over it.
    - `sshd-healthy` to `/usr/local/bin/`, and call it from the host's
      healthcheck.
    - `start-sshd`, run during the host's startup before its main process
      (on nginx, as a `/docker-entrypoint.d/` hook).
 3. Generate each grant key into `clients/<client>/throwaway-keys/grants/`
    (`ssh-keygen -t ed25519 -N ''`) and list it in the `authorized_keys` file
-   in the host's directory. A minimal grant carries exactly these options:
+   in the host's directory. A minimal grant is the line the product prints,
+   with the client's name as its sweep definition gives it:
 
    ```
-   command="/usr/local/bin/cipher-census-collector",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty,no-user-rc ssh-ed25519 AAAA...
+   restrict,command="/usr/local/bin/census collect --client '<client>' --stdout" ssh-ed25519 AAAA... cipher-census
    ```
 
-   They are spelled out rather than written as `restrict`, so the line shows
-   what the grant cannot do and each restriction can be dropped to prove its
-   self-check catches it. Install the file with
+   `restrict` refuses forwarding, a PTY and `~/.ssh/rc`. The trailing
+   `cipher-census` is the product's key comment; the `# ...` lines above it
+   name the grant. Install the file with
    `shared/ssh-grant/add-grant-account`, which creates the `larkspur`
    account the grants log in as.
 4. Mount the client's `throwaway-keys/grants/` into the sweeper at
    `/workbench/grants/<client>` (once per client).
 5. Prove the grants with self-checks. `grant_ssh <client> <grant> ...` in
    `checks/lib.sh` runs ssh with only that key;
-   `prove_minimal_grant <client> <grant> larkspur@<host> <port>` proves
-   the forced command and the port-forwarding and PTY refusals, `<port>`
+   `prove_minimal_grant <client> '<client name>' <grant> larkspur@<host> <port>`
+   proves the forced command runs the collector for that client, and the
+   arbitrary-command, port-forwarding and PTY refusals, `<port>`
    being one a service on the host listens on (HTTP, HTTPS or SMTP)
    (`checks/quillfeather/Q01-grant-minimal.sh`,
    `checks/harrow-vale/grant-ssh.sh`).

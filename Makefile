@@ -6,6 +6,15 @@
 # Compose project name. Override to run two copies side by side.
 PROJECT ?= cipher-census-workbench
 COMPOSE := docker compose --project-name $(PROJECT) --file compose.yaml
+# A locally built census (the licensed product) to mount over the stub
+# collector on every host with a minimal SSH grant, for a sweep through the
+# real collector: `make up CENSUS_BIN=<path>` (compose.census.yaml). Pass it to
+# each `make up`: one without it puts the stub back.
+CENSUS_BIN ?=
+ifneq ($(CENSUS_BIN),)
+export CENSUS_BIN_PATH := $(abspath $(CENSUS_BIN))
+COMPOSE += --file compose.census.yaml
+endif
 PROJECT_FILTER := --filter label=com.docker.compose.project=$(PROJECT)
 # What the scripts need to find the workbench, and Tidewell's cluster
 # (<project>-tidewell, scripts/cluster).
@@ -26,6 +35,8 @@ help: ## List the targets
 up: ## Build and start the workbench, seed the forge, and bring up Tidewell's cluster; returns once all serve
 	@# Before the forge starts: it mounts the clones (.tools/unplanted).
 	@scripts/fetch unplanted >/dev/null
+	@if [ -n "$(CENSUS_BIN)" ] && { [ ! -f "$(CENSUS_BIN_PATH)" ] || [ ! -x "$(CENSUS_BIN_PATH)" ]; }; then \
+	  echo "CENSUS_BIN=$(CENSUS_BIN) is not an executable file (a locally built census)" >&2; exit 2; fi
 	$(COMPOSE) up --detach --build --wait
 	$(MAKE) --no-print-directory seed
 	@# After seeding: the cluster runs Tidewell's services built from the forge.

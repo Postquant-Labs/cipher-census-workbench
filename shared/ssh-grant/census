@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stub of the product's binary, census, installed at /usr/local/bin/census on
+# every host that offers a forced-command SSH grant. Each minimal grant forces
+# `/usr/local/bin/census collect --client '<client>' --stdout`, the product's
+# read-only collector (docs/adr/0006-host-grants-force-the-products-collector.md).
+#
+# The product is licensed separately and is not in this repository. This stub
+# only prints one identifying line, naming the host and the arguments it was
+# given, so a self-check can prove that the grant runs this, for its client,
+# and nothing else, without the product. `make up CENSUS_BIN=<path>` mounts a
+# locally built census over it.
+printf 'census stub on %s:' "$(uname -n)"
+for arg; do printf " '%s'" "$arg"; done
+printf '\n'

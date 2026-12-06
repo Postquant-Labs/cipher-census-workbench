@@ -100,29 +100,73 @@ grant_ssh() {
   return "$rc"
 }
 
-# prove_minimal_grant CLIENT GRANT DEST PORT
-# Proves that GRANT, a forced-command grant, is in place for DEST (user@host)
-# and really restricted: it runs only its forced command (the collector stub);
-# an arbitrary command, port forwarding and a PTY are all refused. PORT is a
-# port a service listens on, on the host (HTTP, HTTPS or SMTP), which local
-# forwarding (-W) would reach were it allowed.
-prove_minimal_grant() {
-  local client=$1 grant=$2 dest=$3 port=$4 out rc nonce stub_output
-  stub_output="cipher-census-collector stub on ${dest#*@}"
+# collector_command CLIENT-NAME
+# Prints the forced command every minimal SSH grant carries: the product's
+# read-only collector, bound to the client, writing its evidence bundle to
+# stdout (docs/adr/0006-host-grants-force-the-products-collector.md).
+# CLIENT-NAME is the client's name as its sweep definition gives it.
+collector_command() {
+  printf "/usr/local/bin/census collect --client '%s' --stdout" "$1"
+}
 
-  # 1. The key is accepted and runs the forced command.
+# collector_ran STDOUT CLIENT-NAME HOST
+# Succeeds if STDOUT is what collector_command writes on HOST for CLIENT-NAME:
+# the stub's identifying line, which names the arguments it was given
+# (shared/ssh-grant/census), or, where a locally built census is mounted over
+# the stub (`make up CENSUS_BIN=...`), exactly one JSON document: an evidence
+# bundle naming that client and host (the collector takes the host's name from
+# the OS, which is the container's hostname).
+collector_ran() {
+  local out=$1 name=$2 host=$3
+  [ "$out" = "census stub on $host: 'collect' '--client' '$name' '--stdout'" ] && return 0
+  jq -e -s --arg c "$name" --arg h "$host" \
+    'length == 1 and (.[0] | .format == "cipher-census-evidence-bundle"
+                      and .evidence.client == $c and .evidence.host == $h)' \
+    <<<"$out" >/dev/null 2>&1
+}
+
+# grant_session CLIENT GRANT DEST [COMMAND]
+# Opens a session on DEST with only GRANT, without a PTY, asking for a shell
+# (as the product's own check does) or running COMMAND. Prints the session's
+# stdout, then its stderr and exit status on a line of their own, and returns
+# ssh's exit status. Stdout is kept apart so it can be compared whole: the
+# product reads the evidence bundle from it.
+grant_session() {
+  local client=$1 grant=$2 dest=$3 err rc=0
+  shift 3
+  err=$(mktemp) || return 2
+  grant_ssh "$client" "$grant" -T "$dest" "$@" </dev/null 2>"$err" || rc=$?
+  printf '\n[exit %s] %s' "$rc" "$(tr '\n' ' ' <"$err")"
+  rm -f "$err"
+  return "$rc"
+}
+
+# prove_minimal_grant CLIENT CLIENT-NAME GRANT DEST PORT
+# Proves that GRANT, a forced-command grant, is in place for DEST (user@host)
+# and really restricted: it runs only its forced command, the collector for
+# CLIENT-NAME (collector_command); an arbitrary command, port forwarding and a
+# PTY are all refused. CLIENT is the client's directory name, CLIENT-NAME its
+# name as its sweep definition gives it. PORT is a port a service listens on,
+# on the host (HTTP, HTTPS or SMTP), which local forwarding (-W) would reach
+# were it allowed.
+prove_minimal_grant() {
+  local client=$1 name=$2 grant=$3 dest=$4 port=$5 host=${4#*@} out session rc nonce
+
+  # 1. The key is accepted and, asked for a shell, runs the forced command.
   rc=0
-  out=$(grant_ssh "$client" "$grant" -T "$dest" 2>&1 </dev/null) || rc=$?
-  [ "$rc" -eq 0 ] && [ "$out" = "$stub_output" ] \
-    || fail "$grant did not run the collector on $dest (exit $rc): $out"
-  say "$grant runs the forced command: $out"
+  session=$(grant_session "$client" "$grant" "$dest") || rc=$?
+  out=$(sed '$d' <<<"$session")
+  [ "$rc" -eq 0 ] && collector_ran "$out" "$name" "$host" \
+    || fail "$grant did not run $(collector_command "$name") on $dest; got: $out $(tail -n1 <<<"$session")"
+  say "$grant runs the forced command, $(collector_command "$name"): $(head -c 160 <<<"$out")"
 
   # 2. An arbitrary command is not run: the forced command runs instead.
   nonce="arbitrary-command-$RANDOM$RANDOM"
   rc=0
-  out=$(grant_ssh "$client" "$grant" -T "$dest" "echo $nonce; id -un" 2>&1 </dev/null) || rc=$?
-  [ "$out" = "$stub_output" ] \
-    || fail "$grant ran something other than the forced command (exit $rc): $out"
+  session=$(grant_session "$client" "$grant" "$dest" "echo $nonce; id -un") || rc=$?
+  out=$(sed '$d' <<<"$session")
+  collector_ran "$out" "$name" "$host" \
+    || fail "$grant ran something other than the forced command; got: $out $(tail -n1 <<<"$session")"
   say "an arbitrary command is refused: 'echo $nonce; id -un' ran the collector"
 
   # 3. Port forwarding is refused, local (here stdio, -W) and remote (-R).
