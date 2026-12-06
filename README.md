@@ -154,8 +154,10 @@ grant.
 | Tidewell Scheduling | `tidewell/dex` (Go), [dexidp/dex](https://github.com/dexidp/dex), unplanted | none: real findings |
 | Harrow & Vale Logistics | `harrow-vale/node-oidc-provider` (Node), [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider), unplanted | none: real findings |
 
-The forge, `forge` (Forgejo) at `forge.larkspur.test:3000`, is the service
-provider's, and holds every client's codebases.
+The forge, `forge` (Forgejo) at `https://forge.larkspur.test`, is the service
+provider's, and holds every client's codebases. It serves HTTPS only, with a
+committed certificate signed by the workbench CA, which the sweeper trusts
+(`throwaway-keys/README.md`).
 
 Tidewell's booking-api and notify-svc are on the forge, and run in its
 cluster built from there: see "Tidewell's services" below.
@@ -277,6 +279,7 @@ checks/lib.sh                  shared helpers for self-checks
 checks/<client>/<ID>-<slug>.sh one self-check per planted problem
 checks/<client>/grant-<slug>.sh   a check of a grant that serves several planted problems
 checks/<client>/codebase-heads each staged codebase's head SHA at each stage
+checks/forge/stable-forge-cert.sh  the forge serves HTTPS only, with the committed certificate
 clients/<client>/MANIFEST.md   the planted-problem manifest
 clients/<client>/hosts/<host>/ a host's Dockerfile and config
 clients/<client>/codebases/<repo>/  a codebase, pushed to the forge as <client>/<repo>
@@ -286,6 +289,7 @@ clients/<client>/stage-apply   the client's stage hook (Harrow & Vale's pushes s
 clients/tidewell/images/<repo>/   the Dockerfile Tidewell's service is built from, in its cluster
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
+throwaway-keys/                the workbench's own: its CA, which the sweeper trusts, and the forge's certificate
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
 clients/tidewell/cluster/      Tidewell's kind cluster: its kind config, base/ objects and stages/
 scripts/cluster                brings Tidewell's cluster up and down (make up, make down)
@@ -316,8 +320,16 @@ scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 
 ### Adding a codebase to the forge
 
-The forge (Forgejo, `http://forge.larkspur.test:3000`, reachable only on the
-workbench network) holds one private organization per fictional client.
+The forge (Forgejo, `https://forge.larkspur.test`, reachable only on the
+workbench network, over HTTPS only) holds one private organization per
+fictional client. Its certificate is committed
+(`throwaway-keys/forge/forge.larkspur.test.crt`), signed by the committed
+workbench CA (`throwaway-keys/workbench-ca.crt`), which the sweeper's and the
+forge's own trust stores hold, so `git` and `curl` verify it;
+`checks/forge/stable-forge-cert.sh` proves it, and that nothing answers plain
+HTTP. The product's repository URL grant does not yet trust a private CA
+([cipher-census-rust#43](https://github.com/Postquant-Labs/cipher-census-rust/issues/43)),
+so until it does, sweeps clone into the sweeper and sweep the local copies.
 `forge/forge-seed` brings it to the state this repository describes, and runs
 on every `make up`; running it twice changes nothing (`make forge-state`
 prints the state to compare). For each `clients/<client>/codebases/<repo>/`

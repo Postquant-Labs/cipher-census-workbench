@@ -17,6 +17,9 @@
 #   hosts' own keys.
 # - The forge holds the clients' codebases (clients/<client>/codebases/), one
 #   organization per client, and is seeded by `make up` (forge/forge-seed).
+#   It serves them over HTTPS only, at https://forge.larkspur.test, with a
+#   committed certificate signed by the workbench CA (throwaway-keys/), which
+#   the sweeper and the forge itself trust.
 #   Each client's read-only repository token reaches the sweeper through the
 #   repo-tokens volume, mounted read-only at /workbench/repo-tokens/<client>.
 #   The unplanted codebases (clients/unplanted-codebases) are pushed from
@@ -47,7 +50,11 @@ volumes:
 
 services:
   sweeper:
-    build: sweeper
+    # Built with the repo root as context, so it can trust the workbench CA
+    # (throwaway-keys/workbench-ca.crt).
+    build:
+      context: .
+      dockerfile: sweeper/Dockerfile
     hostname: sweeper
     init: true
     networks: [workbench]
@@ -105,12 +112,21 @@ services:
     networks:
       workbench:
         aliases: [forge.larkspur.test]
+    # Forgejo runs as the unprivileged git user, and listens on 443.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: 0
     environment:
       FORGEJO__database__DB_TYPE: sqlite3
       FORGEJO__security__INSTALL_LOCK: "true"
       FORGEJO__server__DOMAIN: forge.larkspur.test
-      FORGEJO__server__HTTP_PORT: "3000"
-      FORGEJO__server__ROOT_URL: http://forge.larkspur.test:3000/
+      # HTTPS only, on 443, with the committed certificate the workbench CA
+      # signed (throwaway-keys/, which forge/Dockerfile copies in). Nothing
+      # answers plain HTTP.
+      FORGEJO__server__PROTOCOL: https
+      FORGEJO__server__HTTP_PORT: "443"
+      FORGEJO__server__ROOT_URL: https://forge.larkspur.test/
+      FORGEJO__server__CERT_FILE: /etc/forge-tls/forge.larkspur.test.crt
+      FORGEJO__server__KEY_FILE: /etc/forge-tls/forge.larkspur.test.key
       FORGEJO__server__DISABLE_SSH: "true"
       FORGEJO__server__START_SSH_SERVER: "false"
       # Nothing is readable without signing in, so a self-check that reads with

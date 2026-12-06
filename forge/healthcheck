@@ -1,4 +1,6 @@
 #!/bin/sh
-# The forge is healthy when Forgejo's API answers its health endpoint.
+# The forge is healthy when Forgejo's API answers its health endpoint over
+# HTTPS, as forge.larkspur.test (its alias on the workbench network, as
+# forge-seed reaches it), the certificate verified against the workbench CA.
 set -eu
-curl -fsS -o /dev/null http://localhost:3000/api/healthz
+curl -fsS -o /dev/null https://forge.larkspur.test/api/healthz

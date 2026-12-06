@@ -204,7 +204,7 @@ build_images() {
     docker build --quiet --provenance=false --file "$images/$repo/Dockerfile" \
       ${build_args[@]+"${build_args[@]}"} --build-arg "REVISION=$rev" \
       --label "org.opencontainers.image.revision=$rev" \
-      --label "org.opencontainers.image.source=http://forge.larkspur.test:3000/tidewell/$repo" \
+      --label "org.opencontainers.image.source=https://forge.larkspur.test/tidewell/$repo" \
       --label "test.tidewell.stage=$stage" \
       --tag "$tag" "$ctx" >/dev/null \
       || { rm -rf "$ctx"; die "could not build $tag"; }

@@ -7,7 +7,8 @@
 # repository token, has its own check at checks/<client>/grant-<slug>.sh, and
 # an unplanted codebase at checks/<client>/unplanted-<repo>.sh. A certificate
 # of the workbench's own infrastructure that a sweep sees, and that must be the
-# same on every bring-up, has checks/<client>/stable-<slug>.sh. Pass manifest
+# same on every bring-up, has checks/<client>/stable-<slug>.sh (the forge's,
+# which belongs to no client, checks/forge/stable-forge-cert.sh). Pass manifest
 # IDs or prefixes (e.g. Q02 H03, grant, unplanted, stable) to run only those.
 set -uo pipefail
 

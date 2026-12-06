@@ -46,7 +46,9 @@ set -euo pipefail
 # Let a failure inside $(...) stop the script too.
 shopt -s inherit_errexit
 
-FORGE=http://localhost:3000
+# Over HTTPS, by its name on the workbench network, verifying its certificate
+# against the workbench CA (forge/Dockerfile installs it), as the sweeper does.
+FORGE=https://forge.larkspur.test
 API=$FORGE/api/v1
 CLIENTS=/workbench/clients
 # The unplanted codebases' pins, and scripts/fetch's clones of them.

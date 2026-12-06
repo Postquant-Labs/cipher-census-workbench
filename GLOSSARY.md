@@ -36,6 +36,10 @@ _Avoid_: Test, expected result
 The Forgejo instance on the workbench's network that holds the fictional clients' codebases, one organization per client, which the sweeper reads through each client's repository token.
 _Avoid_: Git server, GitHub
 
+**Workbench CA**:
+The service provider's own certificate authority, committed as a throwaway key, which signs the certificates of the workbench's own infrastructure (the forge's) and which the sweeper trusts. It signs nothing a planted problem is in.
+_Avoid_: Root CA, Larkspur CA, test CA
+
 **Unplanted codebase**:
 A real open-source project that a fictional client owns, on the forge unmodified at a pinned commit, whose findings nobody staged. It is fetched, never committed to the workbench.
 _Avoid_: Wild repo, third-party target

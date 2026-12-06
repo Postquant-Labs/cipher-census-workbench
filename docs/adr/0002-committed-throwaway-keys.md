@@ -15,3 +15,4 @@ The workbench commits every private key, certificate and keystore its fictional 
 
 - None of these keys protect anything; a README in each key directory says so.
 - Secret scanners will flag the repo unless the allowlist is kept in step with the key directories.
+- The same holds for the workbench's own infrastructure that a sweep sees: the workbench CA and the forge's certificate are committed under the top-level `throwaway-keys/`.

@@ -232,9 +232,11 @@ ssh_negotiated_kex() {
 # organization named after the client. Seeding the forge (`make up`) issues
 # each client one read-only repository token and hands it to the sweeper
 # through the repo-tokens volume, mounted read-only at
-# /workbench/repo-tokens/<client> (compose.yaml).
+# /workbench/repo-tokens/<client> (compose.yaml). The forge serves HTTPS
+# only, with a certificate the workbench CA signed, which the sweeper's trust
+# store holds, so git and curl verify it (checks/forge/stable-forge-cert.sh).
 
-FORGE_URL=http://forge.larkspur.test:3000
+FORGE_URL=https://forge.larkspur.test
 REPO_TOKENS_DIR=/workbench/repo-tokens
 
 # repo_token CLIENT

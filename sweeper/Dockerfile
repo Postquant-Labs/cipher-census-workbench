@@ -4,7 +4,7 @@
 #
 # Debian 13 for OpenSSH 10, whose client can negotiate mlkem768x25519-sha256
 # (H01), and OpenSSL 3.5, whose client can offer X25519MLKEM768 (T04, T10).
-# The JRE is there for keytool (H04).
+# The JRE is there for keytool (H04). Built with the repo root as context.
 FROM debian:13.7-slim
 
 RUN apt-get update \
@@ -26,6 +26,12 @@ RUN case "$TARGETARCH" in \
       "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/$TARGETARCH/kubectl" \
  && echo "$sum  /usr/local/bin/kubectl" | sha256sum -c - \
  && chmod 755 /usr/local/bin/kubectl
+
+# The workbench CA, which signed the forge's certificate: the sweeper trusts
+# it, so git and curl reach https://forge.larkspur.test verifying it
+# (throwaway-keys/README.md). It signs nothing a planted problem is in.
+COPY throwaway-keys/workbench-ca.crt /usr/local/share/ca-certificates/workbench-ca.crt
+RUN update-ca-certificates
 
 WORKDIR /workbench
 CMD ["sleep", "infinity"]
