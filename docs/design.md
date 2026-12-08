@@ -51,7 +51,7 @@ These are fetched by a script, pinned to a commit SHA (`clients/unplanted-codeba
 ## Demos and published reports
 
 - Live demos are run by the presenter. Licensees can also run the workbench to evaluate the product.
-- Published reports are committed to this repo. They show findings, the CBOM, the ledger and trends in full, but only a sample of the fix recipes (ADR-0003). This needs a product render mode, tracked in Postquant-Labs/cipher-census-rust#33.
+- Published reports are committed to this repo. They show findings, the CBOM, the ledger and trends in full, but only a sample of the fix recipes (ADR-0003). This needs a product render mode, which the product tracks privately.
 - A false-positive demo will be chosen after the first real sweep, from a finding the product actually reports.
 
 ## License

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # manifest-gaps (`make lint`): proves every planted-problem manifest tracks the
-# product's gaps in public (ADR-0007). The product repository is private, so a
-# link to it is a dead link for every visitor.
+# product's gaps in public (ADR-0007), and that no tracked file links the
+# product repository. That repository is private, so a link to it is a dead
+# link for every visitor.
 #
 # 1. Self-test: a manifest with a `no` that links no issue (or a pull
 #    request), one that links the private product repository, one whose
@@ -14,6 +15,11 @@
 #    - gives each planted problem's "Detected by product" as `unknown`, `yes`,
 #      or `no` with a link to an issue in this repository (its URL's shape:
 #      that the issue exists, and is labelled product-gap, is not checked).
+# 3. Self-test: a tracked file linking the product repository, by URL or by
+#    GitHub's owner/repo#N reference, is caught, and one naming the product in
+#    prose passes.
+# 4. No file tracked in this repository links the product repository. Naming
+#    it in prose stays allowed (ADR-0001); git history is not checked.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,6 +27,9 @@ export LC_ALL=C
 ISSUES=https://github.com/Postquant-Labs/cipher-census-workbench/issues/
 # The product repository, which is private: any link to it is dead.
 PRODUCT_REPO=cipher-census-rust
+# How a link to it is spelled, in a URL or an owner/repo#N reference (GitHub
+# links both). Built from parts so that this file does not link it itself.
+PRODUCT_LINK=Postquant-Labs/$PRODUCT_REPO
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 # problems MANIFEST: prints one line per way MANIFEST breaks the rules above,
@@ -54,6 +63,14 @@ problems() {
       printf "line %d: %s: \"Detected by product\" is \"%s\", not unknown, yes, or no with its product-gap issue\n", NR, id, cell
     }
     END { if (!rows) print "no planted-problem table with \"Detected by product\" as its last column" }' "$1"
+}
+
+# product_links REPO: prints file:line:text for each line of a file tracked in
+# the git repository REPO that links the product repository (GitHub matches
+# owner and repository names regardless of case), and nothing if none does.
+# git grep exits 1 when nothing matches; anything else above 0 is an error.
+product_links() {
+  git -C "$1" grep -nIiF "$PRODUCT_LINK" || [ $? -eq 1 ]
 }
 
 tmp=$(mktemp -d)
@@ -91,3 +108,26 @@ $out"
   echo "ok: ${m#"$root"/}"
 done
 [ "$found" -gt 0 ] || fail "no clients/*/MANIFEST.md found"
+
+echo "== self-test: a link to the product repository in any tracked file is caught"
+mkdir "$tmp/repo"
+git -C "$tmp/repo" init -q
+printf 'The product (`%s`) is named in prose.\n' "$PRODUCT_REPO" >"$tmp/repo/mention.md"
+git -C "$tmp/repo" add mention.md
+out=$(product_links "$tmp/repo")
+[ -z "$out" ] || fail "a plain mention of the product's name was refused: $out"
+echo "ok: a plain mention of the product's name passes"
+printf 'See [the decision](https://github.com/%s/blob/main/x.md).\n' "$PRODUCT_LINK" >"$tmp/repo/link.md"
+printf 'Tracked in %s#33.\n' "$PRODUCT_LINK" >"$tmp/repo/autolink.md"
+git -C "$tmp/repo" add link.md autolink.md
+out=$(product_links "$tmp/repo")
+for f in link.md autolink.md; do
+  grep -q "^$f:" <<<"$out" || fail "the $f probe was not caught: $out"
+  echo "ok: the $f probe is caught"
+done
+
+echo "== no tracked file links the private product repository"
+out=$(product_links "$root")
+[ -z "$out" ] || fail "these lines link the private product repository; describe what the workbench relies on instead:
+$out"
+echo "ok: no tracked file links it"
