@@ -25,10 +25,10 @@ against the committed CA in the sweeper's trust store, and that nothing
 answers plain HTTP.
 
 The product's repository URL grant trusts it too: each sweep definition's
-repository grant names it as its `ca_file:`, the private CA the product then
-trusts for that repository, and `make sweep` puts a copy beside the definitions in the sweeper, so the
-product clones from the forge over HTTPS (README, "Sweeping with the
-product").
+repository grant names it as its `ca_file:`, a private CA the product trusts
+for that repository, and `make sweep` puts a copy beside the definitions in
+the sweeper, so the product clones from the forge over HTTPS (README,
+"Sweeping with the product").
 
 Generated once, with OpenSSL 3.6, by:
 

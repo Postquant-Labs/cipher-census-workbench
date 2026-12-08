@@ -136,9 +136,9 @@ sweeper):
    to start a demo with a fresh ledger (`make reset` does not touch it).
 
 Repositories are swept by URL, through each client's seed-time token, with
-the workbench CA as the grant's `ca_file:`: the product trusts the private CA
-a repository grant names in `ca_file:`, and the forge serves HTTPS (#18). So the product clones from the forge itself,
-and the sweep sees each codebase as the forge holds it at the client's stage.
+the workbench CA as the grant's `ca_file:`, a private CA the product trusts
+for that repository, and the forge serves HTTPS (#18). So the product clones
+from the forge itself, and the sweep sees each codebase as the forge holds it at the client's stage.
 
 Full reports never go in the repository (ADR-0003): they hold the paid
 guidance. Only public excerpts are committed, by #11's procedure. Nothing in
