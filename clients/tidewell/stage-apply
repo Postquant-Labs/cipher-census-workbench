@@ -29,8 +29,8 @@
 # cluster configuration, clients/tidewell/cluster/stages/<stage>/, exists,
 # with its images, and for which each Node codebase (one with a package.json)
 # has the workbench's lock, clients/tidewell/images/<repo>/locks/<stage>/
-# package-lock.json. (That each lock is in step with the stage's package.json
-# is clients/tidewell/images/locks --check's, in make lint.)
+# package-lock.json (clients/tidewell/images/locks --present; that each lock
+# is in step with the stage's package.json is its --check's, in make lint).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -44,16 +44,7 @@ if [ "${1-}" = --check ]; then
     echo "tidewell's cluster has no images for $2 ($here/cluster/stages/$2/images)" >&2
     exit 1
   fi
-  for pkg in "$here"/codebases/*/package.json; do
-    [ -f "$pkg" ] || continue
-    repo=$(basename "$(dirname "$pkg")")
-    lock=$here/images/$repo/locks/$2/package-lock.json
-    if [ ! -f "$lock" ]; then
-      echo "tidewell's $repo image has no lock for $2 (clients/tidewell/${lock#"$here/"}; clients/tidewell/images/locks --refresh $2 makes it)" >&2
-      exit 1
-    fi
-  done
-  exit 0
+  exec "$here/images/locks" --present "$2"
 fi
 
 [ $# -eq 1 ] || { echo "usage: stage-apply STAGE" >&2; exit 2; }

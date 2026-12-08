@@ -10,7 +10,8 @@
 #
 # Its dependencies are installed from the workbench's lock for the stage,
 # clients/tidewell/images/booking-api/locks/<stage>/package-lock.json, which
-# scripts/cluster passes as the `lock` build context: the codebase has none,
+# scripts/cluster passes as the `lock` build context (a BuildKit named
+# context, `docker build --build-context`): the codebase has none,
 # and a lock there would change what a repository sweep sees. `npm ci`
 # installs exactly what the lock names, so a stage builds the same tree every
 # time, and refuses to build if the lock is not in step with the codebase's

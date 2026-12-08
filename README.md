@@ -570,7 +570,8 @@ clients/tidewell/images/locks --check
 (its baseline with the stages' patches applied), starting from the stage's
 lock or, failing that, the closest earlier stage's: what `package.json` still
 allows stays as locked, so only what it changed moves. To move every
-dependency to the newest that `package.json` allows, delete the lock first.
+dependency to the newest that `package.json` allows, delete every stage's
+lock and refresh them all, in stage order.
 A stage's sweep findings can change with its lock, so a refresh is a change
 to the stage like any other.
 

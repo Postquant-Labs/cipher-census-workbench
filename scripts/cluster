@@ -181,10 +181,10 @@ forge_seed() {
 # build_images STAGE: for each of Tidewell's services, builds its image from
 # its codebase as the forge holds it now, with the workbench's Dockerfile and
 # STAGE's build arguments, loads it into the cluster, applies its manifest
-# with the image filled in, and waits for it to roll out. A service whose
-# image has locks (clients/tidewell/images/<repo>/locks/) is built with
-# STAGE's as the `lock` build context, which its Dockerfile installs from; a
-# stage with none is refused.
+# with the image filled in, and waits for it to roll out. A Node codebase
+# (one with a package.json) is built with the workbench's lock for STAGE,
+# clients/tidewell/images/<repo>/locks/<stage>/, as the `lock` build context,
+# which its Dockerfile installs from; a stage with none is refused.
 #
 # The image is tidewell.test/<repo>:<stage>-<forge commit>, labelled with the
 # commit (org.opencontainers.image.revision), the codebase's place on the
@@ -193,7 +193,7 @@ forge_seed() {
 # image rebuilt differently under the same name is rolled out; one built again
 # the same (from Docker's cache) is not.
 build_images() {
-  local stage=$1 kind svc ns repo manifest rev ctx tag id r arg doc locks
+  local stage=$1 kind svc ns repo manifest rev ctx tag id r arg doc lock
   local -a build_args
   kind=$(scripts/fetch kind)
   for svc in "${services[@]}"; do
@@ -204,15 +204,15 @@ build_images() {
     while read -r r arg; do
       [ "$r" != "$repo" ] || build_args+=(--build-arg "$arg")
     done < <(grep -v -e '^#' -e '^$' "$dir/stages/$stage/images")
-    locks=$images/$repo/locks
-    if [ -d "$locks" ]; then
-      [ -d "$locks/$stage" ] \
-        || die "$repo's image has no lock for $stage ($locks/$stage/; clients/tidewell/images/locks --refresh $stage makes it)"
-      build_args+=(--build-context "lock=$locks/$stage")
-    fi
     ctx=$(mktemp -d)
     forge_seed --archive tidewell "$repo" "$rev" | tar -x -C "$ctx" \
       || { rm -rf "$ctx"; die "could not fetch tidewell/$repo at $rev from the forge"; }
+    if [ -f "$ctx/package.json" ]; then
+      lock=$images/$repo/locks/$stage
+      [ -f "$lock/package-lock.json" ] \
+        || { rm -rf "$ctx"; die "$repo's image has no lock for $stage ($lock/package-lock.json; clients/tidewell/images/locks --refresh $stage makes it)"; }
+      build_args+=(--build-context "lock=$lock")
+    fi
     say "building $tag"
     docker build --quiet --provenance=false --file "$images/$repo/Dockerfile" \
       ${build_args[@]+"${build_args[@]}"} --build-arg "REVISION=$rev" \

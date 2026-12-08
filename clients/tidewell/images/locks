@@ -23,8 +23,13 @@
 #       --package-lock-only` in the stage's base image, from the codebase's
 #       package.json at STAGE. It starts from STAGE's lock, or else the
 #       previous stage's, so a version still allowed is kept: only what the
-#       package.json no longer allows moves. Delete a lock first to resolve
-#       everything afresh.
+#       package.json no longer allows moves. To resolve everything afresh,
+#       delete the stage's lock and every earlier stage's, then refresh them
+#       all in order. A later stage's lock is not touched: refresh it too.
+#   clients/tidewell/images/locks --present STAGE
+#       succeeds if each Node codebase has a lock for STAGE, without Docker
+#       (clients/tidewell/stage-apply --check, before make stage records
+#       anything).
 #
 # A codebase's package.json at a stage is its baseline's
 # (clients/tidewell/codebases/<repo>/package.json) with every stage's commits
@@ -42,18 +47,21 @@ die() { printf 'clients/tidewell/images/locks: %s\n' "$*" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# stages: Tidewell's stages in order, from its manifest's **Stages:** line
-# (read as scripts/stage and forge-seed read it).
+# stages: Tidewell's stages in order, from its manifest's **Stages:** line.
+# scripts/stage and forge-seed read the line the same way (each runs where
+# the others' code is not to hand): keep the three in step.
 stages() {
-  sed -n 's/^\*\*Stages:\*\* *\(`[a-z-]*`\( → `[a-z-]*`\)*\).*/\1/p' "$here/MANIFEST.md" \
-    | head -n1 | sed 's/ → /,/g' | tr -d '`' | tr ',' '\n'
+  local run
+  run=$(sed -n 's/^\*\*Stages:\*\* *\(`[a-z-]*`\( → `[a-z-]*`\)*\).*/\1/p' "$here/MANIFEST.md" | head -n1)
+  [ -n "$run" ] || die "clients/tidewell/MANIFEST.md has no **Stages:** line naming its stages"
+  sed 's/ → /,/g' <<<"$run" | tr -d '`' | tr ',' '\n'
 }
 
 # node_repos: Tidewell's Node codebases, those with a package.json.
 node_repos() {
   local pkg
   for pkg in "$here"/codebases/*/package.json; do
-    [ -f "$pkg" ] && basename "$(dirname "$pkg")"
+    if [ -f "$pkg" ]; then basename "$(dirname "$pkg")"; fi
   done
 }
 
@@ -105,14 +113,28 @@ lock_of() { printf '%s\n' "$here/images/$1/locks/$2/package-lock.json"; }
 # rel PATH: PATH from the repository's root.
 rel() { printf 'clients/tidewell/%s\n' "${1#"$here/"}"; }
 
+# present STAGE: dies unless each Node codebase has a lock for STAGE.
+present() {
+  local repo lock
+  [ $# -eq 1 ] || die "usage: clients/tidewell/images/locks --present STAGE"
+  for repo in $(node_repos); do
+    lock=$(lock_of "$repo" "$1")
+    [ -f "$lock" ] || die "tidewell's $repo image has no lock for $1 ($(rel "$lock"); --refresh $1 makes it)"
+  done
+}
+
+# check [STAGE...]: the self-test, then proves each Node codebase's lock for
+# each STAGE (default: every stage) is there and in step with its
+# package.json at that stage.
 check() {
-  local repo stage lock image out first
-  # shellcheck disable=SC2046 # one stage per word
-  [ $# -gt 0 ] || set -- $(stages)
+  local repo stage lock image out first all
+  all=$(stages)
+  # shellcheck disable=SC2086 # one stage per word
+  [ $# -gt 0 ] || set -- $all
   [ -n "$(node_repos)" ] || die "no Node codebase (clients/tidewell/codebases/*/package.json)"
 
   echo "== self-test: a package.json that has moved on from its lock is refused"
-  first=$(stages | head -n1)
+  first=$(head -n1 <<<"$all")
   for repo in $(node_repos); do
     lock=$(lock_of "$repo" "$first")
     [ -f "$lock" ] || die "$repo has no lock for $first ($(rel "$lock"); --refresh $first makes it)"
@@ -148,6 +170,7 @@ check() {
   done
 }
 
+# refresh STAGE...: writes each Node codebase's lock for each STAGE.
 refresh() {
   local repo stage lock prev s image
   [ $# -gt 0 ] || die "usage: clients/tidewell/images/locks --refresh STAGE..."
@@ -168,7 +191,7 @@ refresh() {
         --no-audit --no-fund >/dev/null || die "npm could not lock $repo at $stage"
       mkdir -p "$(dirname "$lock")"
       cp "$tmp/w/package-lock.json" "$lock"
-      [ -n "$prev" ] && prev=$(rel "$prev") || prev="nothing (resolved afresh)"
+      if [ -n "$prev" ]; then prev=$(rel "$prev"); else prev="nothing (resolved afresh)"; fi
       echo "$(rel "$lock"): $(grep -c '"resolved":' "$lock") packages, starting from $prev (${image%%@*})"
     done
   done
@@ -177,5 +200,6 @@ refresh() {
 case ${1-} in
   --check) shift; check "$@" ;;
   --refresh) shift; refresh "$@" ;;
-  *) die "usage: clients/tidewell/images/locks --check [STAGE...] | --refresh STAGE..." ;;
+  --present) shift; present "$@" ;;
+  *) die "usage: clients/tidewell/images/locks --check [STAGE...] | --refresh STAGE... | --present STAGE" ;;
 esac
