@@ -6,6 +6,12 @@
 # webhook sealing it ships (T02) is the codebase's internal/webhook/seal.go at
 # the stage: ECDH P-256, then X25519 + ML-KEM-768 (Go's crypto/mlkem) at
 # migrated.
+#
+# It needs no lock of the workbench's, unlike booking-api: the codebase's
+# go.mod and go.sum, the same at every stage, fix every module and its hash;
+# `go build` refuses a module go.sum does not name (-mod=readonly, Go's
+# default); and the image's GOTOOLCHAIN=local keeps the build on the pinned
+# toolchain. So a stage builds the same notify-svc every time.
 FROM golang:1.24.11-alpine@sha256:ef75fa8822a4c0fb53a390548b3dc1c39639339ec3373c58f5441117e1ff46ae AS build
 WORKDIR /src
 COPY go.mod go.sum ./

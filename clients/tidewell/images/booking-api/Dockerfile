@@ -7,12 +7,21 @@
 # runs on (T11): NODE_BASE_IMAGE is the stage's
 # (clients/tidewell/cluster/stages/<stage>/images). REVISION is the forge
 # commit the image is built from, which booking-api reports at /version.
+#
+# Its dependencies are installed from the workbench's lock for the stage,
+# clients/tidewell/images/booking-api/locks/<stage>/package-lock.json, which
+# scripts/cluster passes as the `lock` build context: the codebase has none,
+# and a lock there would change what a repository sweep sees. `npm ci`
+# installs exactly what the lock names, so a stage builds the same tree every
+# time, and refuses to build if the lock is not in step with the codebase's
+# package.json (clients/tidewell/images/locks --refresh STAGE).
 ARG NODE_BASE_IMAGE
 FROM ${NODE_BASE_IMAGE}
 
 WORKDIR /srv/booking-api
 COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund --no-package-lock
+COPY --from=lock package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 COPY src ./src
 
 ARG REVISION
