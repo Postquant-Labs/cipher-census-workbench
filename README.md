@@ -49,7 +49,9 @@ make down    # remove containers, networks, volumes and the cluster; fails if
              # any are left
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # skipping make sweep's census-out/ but failing if any of it is
-             # tracked, and proof no unplanted codebase is committed here
+             # tracked, proof no unplanted codebase is committed here, that
+             # each manifest gap links its product-gap issue, and that no
+             # tracked file links the private product repository
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census   # sweep with the product
              # (see "Sweeping with the product")
 make logs    # container logs, and the cluster's pods and events
@@ -134,11 +136,9 @@ sweeper):
    to start a demo with a fresh ledger (`make reset` does not touch it).
 
 Repositories are swept by URL, through each client's seed-time token, with
-the workbench CA as the grant's `ca_file:`: the product trusts a private CA
-named in a repository grant
-([cipher-census-rust#43](https://github.com/Postquant-Labs/cipher-census-rust/issues/43)),
-and the forge serves HTTPS (#18). So the product clones from the forge itself,
-and the sweep sees each codebase as the forge holds it at the client's stage.
+the workbench CA as the grant's `ca_file:`, a private CA the product trusts
+for that repository, and the forge serves HTTPS (#18). So the product clones
+from the forge itself, and the sweep sees each codebase as the forge holds it at the client's stage.
 
 Full reports never go in the repository (ADR-0003): they hold the paid
 guidance. Only public excerpts are committed, by #11's procedure. Nothing in
@@ -380,7 +380,8 @@ scripts/cluster                brings Tidewell's cluster up and down (make up, m
 scripts/fetch                  downloads pinned kind and manifests into .tools/, checksummed,
                                and clones the unplanted codebases at their pins
 scripts/not-vendored           proves no unplanted codebase is committed here (make lint)
-scripts/manifest-gaps          checks each manifest's `no` links a product-gap issue (make lint)
+scripts/manifest-gaps          checks each manifest's `no` links a product-gap issue, and that
+                               no tracked file links the private product repository (make lint)
 scripts/stage                  moves clients between stages (make stage, make reset)
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test
 ```
