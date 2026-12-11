@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# locks: the workbench's dependency locks for Tidewell's Node images, one per
+# stage: clients/tidewell/images/<repo>/locks/<stage>/package-lock.json, for
+# each codebase with a package.json (booking-api). scripts/cluster
+# (build_images) hands the stage's lock to the image build, whose `npm ci`
+# installs exactly what it names, and refuses to build if it is not in step
+# with the codebase's package.json. So the same stage builds the same
+# dependency tree every time.
+#
+# The locks are the workbench's, not the codebases': a lock committed to a
+# codebase on the forge would change what a repository sweep sees (and the
+# codebases' heads, checks/tidewell/codebase-heads).
+#
+#   clients/tidewell/images/locks --check [STAGE...]
+#       (make lint) for each STAGE (default: every stage), proves each Node
+#       codebase's lock is there and in step with its package.json at that
+#       stage: `npm ci --dry-run` in the stage's base image (the stage's
+#       NODE_BASE_IMAGE, cluster/stages/<stage>/images) accepts the two.
+#       Self-test first: a package.json that has moved on from its lock is
+#       refused, so the check is not vacuous.
+#   clients/tidewell/images/locks --refresh STAGE...
+#       writes each Node codebase's lock for STAGE, resolved by `npm install
+#       --package-lock-only` in the stage's base image, from the codebase's
+#       package.json at STAGE. It starts from STAGE's lock, or else the
+#       previous stage's, so a version still allowed is kept: only what the
+#       package.json no longer allows moves. To resolve everything afresh,
+#       delete the stage's lock and every earlier stage's, then refresh them
+#       all in order. A later stage's lock is not touched: refresh it too.
+#   clients/tidewell/images/locks --present STAGE
+#       succeeds if each Node codebase has a lock for STAGE, without Docker
+#       (clients/tidewell/stage-apply --check, before make stage records
+#       anything).
+#
+# A codebase's package.json at a stage is its baseline's
+# (clients/tidewell/codebases/<repo>/package.json) with every stage's commits
+# up to that one applied (clients/tidewell/codebase-stages/<repo>/<stage>/),
+# as forge-seed applies them on the forge.
+#
+# Only Docker (and git) is needed: npm runs in the stage's pinned base image.
+# Go images need no lock of the workbench's: notify-svc's go.sum is the
+# codebase's, at every stage, and `go build` refuses a module go.sum does not
+# name (clients/tidewell/images/notify-svc/Dockerfile).
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+die() { printf 'clients/tidewell/images/locks: %s\n' "$*" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# stages: Tidewell's stages in order, from its manifest's **Stages:** line.
+# scripts/stage and forge-seed read the line the same way (each runs where
+# the others' code is not to hand): keep the three in step.
+stages() {
+  local run
+  run=$(sed -n 's/^\*\*Stages:\*\* *\(`[a-z-]*`\( → `[a-z-]*`\)*\).*/\1/p' "$here/MANIFEST.md" | head -n1)
+  [ -n "$run" ] || die "clients/tidewell/MANIFEST.md has no **Stages:** line naming its stages"
+  sed 's/ → /,/g' <<<"$run" | tr -d '`' | tr ',' '\n'
+}
+
+# node_repos: Tidewell's Node codebases, those with a package.json.
+node_repos() {
+  local pkg
+  for pkg in "$here"/codebases/*/package.json; do
+    if [ -f "$pkg" ]; then basename "$(dirname "$pkg")"; fi
+  done
+}
+
+# base_image REPO STAGE: REPO's NODE_BASE_IMAGE at STAGE.
+base_image() {
+  local image
+  image=$(awk -v repo="$1" '$1 == repo && $2 ~ /^NODE_BASE_IMAGE=/ { sub(/^NODE_BASE_IMAGE=/, "", $2); print $2 }' \
+            "$here/cluster/stages/$2/images" 2>/dev/null)
+  [ -n "$image" ] || die "cluster/stages/$2/images names no NODE_BASE_IMAGE for $1"
+  printf '%s\n' "$image"
+}
+
+# package_json REPO STAGE DIR: writes REPO's package.json at STAGE to DIR.
+package_json() {
+  local repo=$1 want=$2 dir=$3 s patch
+  cp "$here/codebases/$repo/package.json" "$dir/package.json"
+  for s in $(stages); do
+    for patch in "$here/codebase-stages/$repo/$s"/*.patch; do
+      [ -f "$patch" ] || continue
+      (cd "$dir" && git apply --include=package.json "$patch") \
+        || die "$(rel "$patch") does not apply to $repo's package.json"
+    done
+    [ "$s" != "$want" ] || return 0
+  done
+  die "$want is not one of tidewell's stages ($(stages | xargs))"
+}
+
+# npm_in IMAGE DIR ARGS...: runs npm ARGS... in IMAGE, in DIR, as the calling
+# user (so what it writes is theirs).
+npm_in() {
+  local image=$1 dir=$2
+  shift 2
+  docker run --rm --user "$(id -u):$(id -g)" -v "$dir:/w" -w /w \
+    -e HOME=/tmp -e npm_config_cache=/tmp/npm-cache -e npm_config_update_notifier=false \
+    "$image" npm "$@"
+}
+
+# in_step IMAGE DIR: npm in IMAGE accepts DIR's package.json and lock as they
+# are; prints npm's complaint otherwise.
+in_step() {
+  local out
+  out=$(npm_in "$1" "$2" ci --dry-run --omit=dev --ignore-scripts --no-audit --no-fund 2>&1) \
+    || { printf '%s\n' "$out"; return 1; }
+}
+
+# lock_of REPO STAGE: the path of REPO's lock for STAGE.
+lock_of() { printf '%s\n' "$here/images/$1/locks/$2/package-lock.json"; }
+
+# rel PATH: PATH from the repository's root.
+rel() { printf 'clients/tidewell/%s\n' "${1#"$here/"}"; }
+
+# present STAGE: dies unless each Node codebase has a lock for STAGE.
+present() {
+  local repo lock
+  [ $# -eq 1 ] || die "usage: clients/tidewell/images/locks --present STAGE"
+  for repo in $(node_repos); do
+    lock=$(lock_of "$repo" "$1")
+    [ -f "$lock" ] || die "tidewell's $repo image has no lock for $1 ($(rel "$lock"); --refresh $1 makes it)"
+  done
+}
+
+# check [STAGE...]: the self-test, then proves each Node codebase's lock for
+# each STAGE (default: every stage) is there and in step with its
+# package.json at that stage.
+check() {
+  local repo stage lock image out first all
+  all=$(stages)
+  # shellcheck disable=SC2086 # one stage per word
+  [ $# -gt 0 ] || set -- $all
+  [ -n "$(node_repos)" ] || die "no Node codebase (clients/tidewell/codebases/*/package.json)"
+
+  echo "== self-test: a package.json that has moved on from its lock is refused"
+  first=$(head -n1 <<<"$all")
+  for repo in $(node_repos); do
+    lock=$(lock_of "$repo" "$first")
+    [ -f "$lock" ] || die "$repo has no lock for $first ($(rel "$lock"); --refresh $first makes it)"
+    rm -rf "$tmp/probe" && mkdir "$tmp/probe"
+    package_json "$repo" "$first" "$tmp/probe"
+    cp "$lock" "$tmp/probe/package-lock.json"
+    # One more dependency than the lock has.
+    awk '{ print } /"dependencies": *\{/ && !done { print "    \"left-pad\": \"1.3.0\","; done = 1 }' \
+      "$tmp/probe/package.json" >"$tmp/probe/p" && mv "$tmp/probe/p" "$tmp/probe/package.json"
+    grep -q left-pad "$tmp/probe/package.json" || die "self-test: could not add a dependency to $repo's package.json"
+    image=$(base_image "$repo" "$first")
+    if out=$(in_step "$image" "$tmp/probe"); then
+      die "self-test: npm ci accepted $repo's $first lock with a package.json it does not match"
+    fi
+    grep -q 'in sync' <<<"$out" \
+      || die "self-test: npm ci refused the probe, but not for being out of step:"$'\n'"$out"
+    echo "ok: $repo's $first lock with an extra dependency in package.json is refused"
+  done
+
+  echo "== each stage's locks are in step with its package.json"
+  for stage; do
+    for repo in $(node_repos); do
+      lock=$(lock_of "$repo" "$stage")
+      [ -f "$lock" ] || die "$repo has no lock for $stage ($(rel "$lock"); --refresh $stage makes it)"
+      rm -rf "$tmp/w" && mkdir "$tmp/w"
+      package_json "$repo" "$stage" "$tmp/w"
+      cp "$lock" "$tmp/w/package-lock.json"
+      image=$(base_image "$repo" "$stage")
+      out=$(in_step "$image" "$tmp/w") \
+        || die "$(rel "$lock") is not in step with $repo's package.json at $stage (--refresh $stage):"$'\n'"$out"
+      echo "ok: $(rel "$lock") ($(grep -c '"resolved":' "$lock") packages, ${image%%@*})"
+    done
+  done
+}
+
+# refresh STAGE...: writes each Node codebase's lock for each STAGE.
+refresh() {
+  local repo stage lock prev s image
+  [ $# -gt 0 ] || die "usage: clients/tidewell/images/locks --refresh STAGE..."
+  for stage; do
+    for repo in $(node_repos); do
+      rm -rf "$tmp/w" && mkdir "$tmp/w"
+      package_json "$repo" "$stage" "$tmp/w"
+      lock=$(lock_of "$repo" "$stage")
+      # Start from this stage's lock, or the closest earlier stage's.
+      prev=
+      for s in $(stages); do
+        [ ! -f "$(lock_of "$repo" "$s")" ] || prev=$(lock_of "$repo" "$s")
+        [ "$s" != "$stage" ] || break
+      done
+      [ -z "$prev" ] || cp "$prev" "$tmp/w/package-lock.json"
+      image=$(base_image "$repo" "$stage")
+      npm_in "$image" "$tmp/w" install --package-lock-only --ignore-scripts \
+        --no-audit --no-fund >/dev/null || die "npm could not lock $repo at $stage"
+      mkdir -p "$(dirname "$lock")"
+      cp "$tmp/w/package-lock.json" "$lock"
+      if [ -n "$prev" ]; then prev=$(rel "$prev"); else prev="nothing (resolved afresh)"; fi
+      echo "$(rel "$lock"): $(grep -c '"resolved":' "$lock") packages, starting from $prev (${image%%@*})"
+    done
+  done
+}
+
+case ${1-} in
+  --check) shift; check "$@" ;;
+  --refresh) shift; refresh "$@" ;;
+  --present) shift; present "$@" ;;
+  *) die "usage: clients/tidewell/images/locks --check [STAGE...] | --refresh STAGE... | --present STAGE" ;;
+esac

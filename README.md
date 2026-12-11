@@ -50,8 +50,9 @@ make down    # remove containers, networks, volumes and the cluster; fails if
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # skipping make sweep's census-out/ but failing if any of it is
              # tracked, proof no unplanted codebase is committed here, that
-             # each manifest gap links its product-gap issue, and that no
-             # tracked file links the private product repository
+             # each manifest gap links its product-gap issue, that no
+             # tracked file links the private product repository, and that
+             # each of Tidewell's image locks is in step with its stage
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census   # sweep with the product
              # (see "Sweeping with the product")
 make logs    # container logs, and the cluster's pods and events
@@ -314,7 +315,7 @@ and fails if its node, its network or its admin kubeconfig is left.
   codebase that changes between stages"), then rebuilds and rolls out
   Tidewell's services from them, and its `--check` refuses a stage with no
   directory here, or none with an `images` file, before `make stage` records
-  anything.
+  anything, as it does a stage with no lock for booking-api's image.
 - **Tidewell's services.** booking-api and notify-svc run images built from
   their codebases as the forge holds them at the client's stage:
   `scripts/cluster` (`build_images`, on `make up`, `make stage` and
@@ -324,7 +325,11 @@ and fails if its node, its network or its admin kubeconfig is left.
   the stage's build arguments, `clients/tidewell/cluster/stages/<stage>/images`
   (booking-api's Node release: T11), and loads it into the cluster with
   `kind load`: there is no registry, and bring-up still needs only Docker
-  (the builds pull the base images and the codebases' dependencies). The
+  (the builds pull the base images and the codebases' dependencies). Every
+  input is pinned, so a stage builds the same images every time: the base
+  images by digest, notify-svc's Go modules by its own `go.sum`, and
+  booking-api's npm dependencies by the workbench's lock for the stage (see
+  "Tidewell's image locks"). The
   image is `tidewell.test/<repo>:<stage>-<forge commit>`, labelled with the
   commit and the stage, and booking-api reports the commit, its Node and its
   OpenSSL at `https://app.tidewell.test/version`. The Dockerfiles are the
@@ -339,7 +344,9 @@ with the whole of the stage-dependent configuration (to put
 `X25519MLKEM768` in front of `app.tidewell.test`, a copy of the baseline's
 ingress-nginx ConfigMap with `ssl-ecdh-curve: X25519MLKEM768:X25519:prime256v1`),
 and an `images` file naming its build arguments (a copy of the previous
-stage's, if nothing changes), and branch the self-checks on
+stage's, if nothing changes), add booking-api's lock for it
+(`clients/tidewell/images/locks --refresh <stage>`; see "Tidewell's image
+locks"), and branch the self-checks on
 `client_stage tidewell`. An object that exists
 only from some stage on (a Deployment that a later stage adds) also needs
 removing when going back to baseline: server-side apply drops fields, not
@@ -371,6 +378,8 @@ clients/unplanted-codebases    the unplanted codebases' pins, one per line
 clients/<client>/codebase-stages/<repo>/<stage>/  that stage's commits to it, as patches
 clients/<client>/stage-apply   the client's stage hook (Harrow & Vale's pushes stage commits)
 clients/tidewell/images/<repo>/   the Dockerfile Tidewell's service is built from, in its cluster
+clients/tidewell/images/<repo>/locks/<stage>/  a Node image's dependency lock at that stage
+clients/tidewell/images/locks  checks (make lint) and refreshes those locks
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
 throwaway-keys/                the workbench's own: its CA, which the sweeper trusts, and the forge's certificate
@@ -533,6 +542,43 @@ resolved and new findings (`harrow-vale/dispatch` and `harrow-vale/portal`,
    earlier stage's head, and that no later stage's commit is on the forge.
    Pin each planted problem to its line with `line_at`, so a problem that
    persists keeps its place (`checks/harrow-vale/H06-edi-sha1withrsa.sh`).
+
+### Tidewell's image locks
+
+booking-api's codebase has no `package-lock.json`, and must not gain one: a
+lock on the forge would change what a repository sweep sees, and the
+codebase's heads. So the workbench keeps one per stage,
+`clients/tidewell/images/booking-api/locks/<stage>/package-lock.json`, and
+the image build installs from it with `npm ci`, which installs exactly what
+it names and fails the build if it is not in step with the codebase's
+`package.json` at the stage. `make lint` (`clients/tidewell/images/locks
+--check`) proves each stage's lock is in step, with `npm ci --dry-run` in the
+stage's Node image, and `clients/tidewell/stage-apply --check` refuses a
+stage with no lock. Each Node codebase (one with a `package.json`) gets
+locks the same way.
+
+When a stage's commits change `package.json`, or a stage is added, refresh
+that stage's lock (and any later stage's) and commit it:
+
+```sh
+clients/tidewell/images/locks --refresh mid-migration migrated
+clients/tidewell/images/locks --check
+```
+
+`--refresh` runs `npm install --package-lock-only` in the stage's Node image
+(its `NODE_BASE_IMAGE`) on the codebase's `package.json` at that stage
+(its baseline with the stages' patches applied), starting from the stage's
+lock or, failing that, the closest earlier stage's: what `package.json` still
+allows stays as locked, so only what it changed moves. To move every
+dependency to the newest that `package.json` allows, delete every stage's
+lock and refresh them all, in stage order.
+A stage's sweep findings can change with its lock, so a refresh is a change
+to the stage like any other.
+
+notify-svc needs no lock of the workbench's: its `go.mod` and `go.sum`, the
+codebase's own and the same at every stage, fix every module and its hash,
+`go build` refuses a module `go.sum` does not name, and the Go image's
+`GOTOOLCHAIN=local` keeps the pinned toolchain.
 
 ### Adding an SSH access grant to a host
 

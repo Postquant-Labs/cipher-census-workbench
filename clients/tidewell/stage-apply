@@ -27,7 +27,10 @@
 #
 # stage-apply --check STAGE succeeds if STAGE can be applied: a stage whose
 # cluster configuration, clients/tidewell/cluster/stages/<stage>/, exists,
-# with its images.
+# with its images, and for which each Node codebase (one with a package.json)
+# has the workbench's lock, clients/tidewell/images/<repo>/locks/<stage>/
+# package-lock.json (clients/tidewell/images/locks --present; that each lock
+# is in step with the stage's package.json is its --check's, in make lint).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -37,9 +40,11 @@ if [ "${1-}" = --check ]; then
     echo "tidewell's cluster has no configuration for $2 ($here/cluster/stages/$2/)" >&2
     exit 1
   fi
-  [ -f "$here/cluster/stages/$2/images" ] && exit 0
-  echo "tidewell's cluster has no images for $2 ($here/cluster/stages/$2/images)" >&2
-  exit 1
+  if [ ! -f "$here/cluster/stages/$2/images" ]; then
+    echo "tidewell's cluster has no images for $2 ($here/cluster/stages/$2/images)" >&2
+    exit 1
+  fi
+  exec "$here/images/locks" --present "$2"
 fi
 
 [ $# -eq 1 ] || { echo "usage: stage-apply STAGE" >&2; exit 2; }
