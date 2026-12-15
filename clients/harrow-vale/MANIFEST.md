@@ -12,22 +12,22 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 
 ## Planted problems
 
-"Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
+"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
 
 | ID | What is wrong | Where | Present in | What changes | Detected by product |
 |---|---|---|---|---|---|
-| H01 | sshd key exchange is classical only. | `hv-app01`, `hv-mail01` `sshd_config` | baseline | `mlkem768x25519-sha256` added first at `mid-migration` (an improved finding). | unknown |
-| H02 | The SSH host keys are RSA. Blocked: SSH has no post-quantum host-key algorithm in common use. | `/etc/ssh/ssh_host_rsa_key` on both hosts | all | None. | unknown |
-| H03 | The Tomcat connector accepts TLS 1.0 and 1.1. | `hv-app01` `server.xml`; endpoint `dispatch.harrowvale.test:8443` | baseline | Legacy protocols are disabled at `mid-migration` (a resolved finding). | unknown |
-| H04 | The Tomcat keystore holds an RSA-2048 certificate. | `hv-app01` JKS keystore | all | None. | unknown |
-| H05 | Postfix uses 1024-bit finite-field DH parameters. | `hv-mail01` `/etc/postfix/dh1024.pem` | baseline, mid-migration | Removed at `migrated`. | unknown |
-| H06 | EDI messages are signed with SHA1withRSA. | `dispatch` (Java) | baseline | The digest moves to SHA256withRSA at `mid-migration`. RSA stays, blocked by trading-partner (peer) compatibility. | unknown |
-| H07 | Customer-portal sessions use ECDH P-384. | `portal` (C#) | all | None. | unknown |
-| H08 | A client-auth PKCS#12 file is committed, with its password in config (secret exposure). | `portal/certs/client-auth.pfx`, `appsettings.json` | baseline, mid-migration | Removed at `migrated`. | unknown |
-| H09 | Bouncy Castle is in the dependency manifest (info). | `dispatch/pom.xml` | all | None. | unknown |
-| H10 | The system-wide `known_hosts` on `hv-app01` names `hv-ftp01`, and is world-readable, so the collector can read it through the grant. That host runs on the workbench but is in no grant, so it is a **discovered target**. | `hv-app01` `/etc/ssh/ssh_known_hosts` | all | None. | unknown |
+| H01 | sshd key exchange is classical only. | `hv-app01`, `hv-mail01` `sshd_config` | baseline | `mlkem768x25519-sha256` added first at `mid-migration` (an improved finding). | yes |
+| H02 | The SSH host keys are RSA. Blocked: SSH has no post-quantum host-key algorithm in common use. | `/etc/ssh/ssh_host_rsa_key` on both hosts | all | None. | yes |
+| H03 | The Tomcat connector accepts TLS 1.0 and 1.1. | `hv-app01` `server.xml`; endpoint `dispatch.harrowvale.test:8443` | baseline | Legacy protocols are disabled at `mid-migration` (a resolved finding). | yes |
+| H04 | The Tomcat keystore holds an RSA-2048 certificate. | `hv-app01` JKS keystore | all | None. | yes |
+| H05 | Postfix uses 1024-bit finite-field DH parameters. | `hv-mail01` `/etc/postfix/dh1024.pem` | baseline, mid-migration | Removed at `migrated`. | yes |
+| H06 | EDI messages are signed with SHA1withRSA. | `dispatch` (Java) | baseline | The digest moves to SHA256withRSA at `mid-migration`. RSA stays, blocked by trading-partner (peer) compatibility. | yes |
+| H07 | Customer-portal sessions use ECDH P-384. | `portal` (C#) | all | None. | yes |
+| H08 | A client-auth PKCS#12 file is committed, with its password in config (secret exposure). | `portal/certs/client-auth.pfx`, `appsettings.json` | baseline, mid-migration | Removed at `migrated`. | yes |
+| H09 | Bouncy Castle is in the dependency manifest (info). | `dispatch/pom.xml` | all | None. | yes |
+| H10 | The system-wide `known_hosts` on `hv-app01` names `hv-ftp01`, and is world-readable, so the collector can read it through the grant. That host runs on the workbench but is in no grant, so it is a **discovered target**. | `hv-app01` `/etc/ssh/ssh_known_hosts` | all | None. | yes |
 
-H01, H03 and H05 (and STARTTLS on `hv-mail01`) may be outside what the product detects today. They stay planted (ADR-0004).
+H01, H03 and H05 were once thought to be outside what the product detects. Sweep 1 detected all three, and their stage changes. They stay planted whatever a sweep detects (ADR-0004).
 
 `hv-mail01`'s STARTTLS certificate has an RSA-2048 key. That is not a planted problem of its own: TLS 1.2's DHE cipher suites, through which H05 shows, all authenticate with RSA. A sweep may still report it.
 

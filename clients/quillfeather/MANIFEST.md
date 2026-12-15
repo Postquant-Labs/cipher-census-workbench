@@ -13,12 +13,12 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 
 ## Planted problems
 
-"Detected by product" stays `unknown` until the first real sweep. After that it is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
+"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
 
 | ID | What is wrong | Where | Detected by product |
 |---|---|---|---|
-| Q01 | The offered SSH grant is over-privileged, so the product refuses it. This is a grant problem, not a crypto problem. | `throwaway-keys/grants/grant-overprivileged`; `qf-web01` `~larkspur/.ssh/authorized_keys` | unknown |
-| Q02 | nginx accepts TLS 1.0 and 1.1. | `qf-web01` `nginx.conf`; endpoint `shop.quillfeather.test` | unknown |
-| Q03 | The site certificate has an RSA-2048 key. | `qf-web01` | unknown |
-| Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job: `src/quillfeather_shop/backup.py`, `generate_backup_key()` and `upload_backup()` | unknown |
-| Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler: `src/quillfeather_shop/webhooks.py`, `verify_webhook()` with the key from `provider_public_key()` | unknown |
+| Q01 | The offered SSH grant is over-privileged, so the product refuses it. This is a grant problem, not a crypto problem. | `throwaway-keys/grants/grant-overprivileged`; `qf-web01` `~larkspur/.ssh/authorized_keys` | yes |
+| Q02 | nginx accepts TLS 1.0 and 1.1. | `qf-web01` `nginx.conf`; endpoint `shop.quillfeather.test` | yes |
+| Q03 | The site certificate has an RSA-2048 key. | `qf-web01` | yes |
+| Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job: `src/quillfeather_shop/backup.py`, `generate_backup_key()` and `upload_backup()` | yes |
+| Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler: `src/quillfeather_shop/webhooks.py`, `verify_webhook()` with the key from `provider_public_key()` | yes |
