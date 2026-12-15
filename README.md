@@ -1,7 +1,7 @@
 # cipher-census workbench
 
 Fictional clients' real, running systems and codebases, with planted
-problems, which the licensed cipher-census product is swept against in
+problems, against which the licensed cipher-census product is demonstrated in
 public. It exists so that anyone can check the product's findings against
 the public planted-problem manifests and the self-checks, without trusting
 the vendor.
@@ -23,8 +23,8 @@ stage):
 | Tidewell Scheduling | 9/11 | 6/8 | 5/6 |
 
 Added up, a planted problem counted once at each stage it is present in,
-that is 47 of 52 (5 + 22 + 20 out of 5 + 22 + 25). The 5 misses are two
-product gaps in Tidewell: T01 at every stage and T11 at `baseline` and
+that is 47 of 52 (5 + 22 + 20 out of 5 + 22 + 25). The 5 not detected are
+two product gaps in Tidewell: T01 at every stage and T11 at `baseline` and
 `mid-migration`. Open product gaps:
 [`label:product-gap is:open`](https://github.com/Postquant-Labs/cipher-census-workbench/issues?q=is%3Aissue%20is%3Aopen%20label%3Aproduct-gap).
 
@@ -34,8 +34,8 @@ published sweep includes them. The score above does not cover them.
 
 ## Quickstart
 
-You need Docker with the compose plugin, and network access the first time
-(see "Running it" for what is downloaded, and what is not installed).
+Docker with the compose plugin is all you need; "Running it" says what is
+downloaded the first time, and what is not installed.
 
 ```sh
 make up && make check
@@ -60,8 +60,10 @@ every image built from nothing; expect that to take longer.
 
 `make check` passing (recorded with asciinema 2.4.0 from
 [`make-check.cast`](docs/recordings/make-check.cast), and rendered with
-svg-term-cli 2.1.1; `PROJECT` was set in the environment, so the command
-shows as typed, and pauses longer than a second are cut to one):
+svg-term-cli 2.1.1; the script it recorded printed the `$ make check` line
+and then ran `make check`, with `PROJECT` set in the environment to keep it
+apart from another copy, which is the project name in the line that
+follows; pauses longer than a second are cut to one):
 
 ![make check: every self-check runs from the sweeper, ending with 45 passed, 0 failed](docs/recordings/make-check.svg)
 
