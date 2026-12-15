@@ -260,7 +260,7 @@ healthcheck is what ties the endpoint to the unvalidated build.
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
-| Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05, Q06 |
+| Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05, Q06, Q07 |
 | Harrow & Vale Logistics | `harrow-vale/dispatch` (Java), staged | H06, H09 |
 | Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
 | Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07, T13 (T11 is in its image) |
