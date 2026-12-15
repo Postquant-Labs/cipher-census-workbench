@@ -41,22 +41,27 @@ downloaded the first time, and what is not installed.
 make up && make check
 ```
 
-How long it takes, measured on 2026-12-15 with `time`, each run starting
-with no workbench up for its project and an empty `.tools/` (so kind, the
-two cluster manifests and the two unplanted codebases were downloaded), and
-ending with every self-check passing (45 passed, 0 failed):
+How long it takes, measured on 2026-12-15 with the shell's clock, each run
+starting from a fresh checkout with no workbench up for its project and an
+empty `.tools/` (so kind, the two cluster manifests and the two unplanted
+codebases were downloaded), and ending with every self-check passing (45
+passed, 0 failed):
 
-| Run | Docker's image and build cache | `make up && make check` |
-|---|---|---|
-| 1 | Warm: base images already pulled, and every build step cached | 2 min 40 s |
-| 2 | Base images already pulled, but the hosts', forge's and sweeper's images built without the build cache (`docker compose build --no-cache` first, timed with the rest); Tidewell's two service images still from the cache | 5 min 55 s |
+| Run | Machine | Docker's image and build cache | `make up && make check` |
+|---|---|---|---|
+| 1 | A | Empty: no images, containers, volumes or build cache, so every base image (kind's node image among them) was pulled and every image built from nothing | 11 min 43 s |
+| 2 | B | Warm: base images already pulled, and every build step cached | 2 min 40 s |
+| 3 | B | Base images already pulled, but the hosts', forge's and sweeper's images built without the build cache (`docker compose build --no-cache` first, timed with the rest); Tidewell's two service images still from the cache | 5 min 55 s |
 
-Machine: Apple M3 Max (arm64, 14 cores, 36 GB RAM), macOS, Docker Desktop
-with Docker Engine 29.10.1 and Compose v5.8.1, its VM given 14 CPUs and
-12 GB. Another copy of the workbench was running alongside, under its own
-project name. Network speed was not measured. Neither run is a clean
-machine, where every base image is pulled, kind's node image among them, and
-every image built from nothing; expect that to take longer.
+- Machine A: a clean machine. Ubuntu 26.04.1 (x86_64), two Intel Xeon
+  E5645 at 2.40 GHz (24 threads, from 2010), 121 GB RAM, Docker Engine
+  29.10.2 and Compose v5.8.1. Nothing else ran in Docker.
+- Machine B: Apple M3 Max (arm64, 14 cores, 36 GB RAM), macOS, Docker
+  Desktop with Docker Engine 29.10.1 and Compose v5.8.1, its VM given 14
+  CPUs and 12 GB. Another copy of the workbench was running alongside,
+  under its own project name.
+
+Network speed was not measured for either.
 
 `make check` passing (recorded with asciinema 2.4.0 from
 [`make-check.cast`](docs/recordings/make-check.cast), and rendered with
