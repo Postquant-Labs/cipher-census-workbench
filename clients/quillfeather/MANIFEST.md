@@ -13,7 +13,7 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 
 ## Planted problems
 
-"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
+"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`; `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository; or `unknown` for a problem no published sweep has included yet. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
 
 | ID | What is wrong | Where | Detected by product |
 |---|---|---|---|
@@ -22,3 +22,4 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 | Q03 | The site certificate has an RSA-2048 key. | `qf-web01` | yes |
 | Q04 | Backups to SFTP authenticate with an RSA key generated in code. | `shop` (Python), backup job: `src/quillfeather_shop/backup.py`, `generate_backup_key()` and `upload_backup()` | yes |
 | Q05 | Payment-provider webhooks are verified with RSA PKCS#1 v1.5. | `shop` (Python), webhook handler: `src/quillfeather_shop/webhooks.py`, `verify_webhook()` with the key from `provider_public_key()` | yes |
+| Q06 | Partner florists' keys, which sign their delivery confirmations, must be RSA: the shop refuses any other kind of key. The module names RSA only through the public-key type, imported by name from the RSA submodule (`from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey`), never through the `rsa` module itself. | `shop` (Python), partner keys: `src/quillfeather_shop/partners.py`, the import of `RSAPublicKey` and `load_partner_key()` | unknown |
