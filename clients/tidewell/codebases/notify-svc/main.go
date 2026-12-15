@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log"
@@ -36,7 +37,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	deliverer := webhook.NewDeliverer()
+	receipts, err := webhook.NewReceiptSigner()
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("receipt key (%s): %s", webhook.ReceiptScheme, base64.StdEncoding.EncodeToString(receipts.Public.Bytes()))
+	deliverer := webhook.NewDeliverer(receipts)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -63,9 +69,13 @@ func main() {
 			go func(s webhook.Subscription) {
 				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancel()
-				if err := deliverer.Send(ctx, s, payload); err != nil {
+				receipt, err := deliverer.Send(ctx, s, payload)
+				if err != nil {
 					log.Printf("%s for %s: %v", event.Type, s.Account, err)
+					return
 				}
+				b, _ := json.Marshal(receipt)
+				log.Printf("%s for %s: delivered, receipt %s", event.Type, s.Account, b)
 			}(s)
 		}
 		log.Printf("%s from %s", event.Type, claims.Subject)

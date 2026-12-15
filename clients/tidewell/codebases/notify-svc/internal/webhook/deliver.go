@@ -3,6 +3,7 @@ package webhook
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -42,41 +43,55 @@ func (s Subscription) Wants(event string) bool {
 	return false
 }
 
-// Deliverer posts sealed events to subscribers.
+// Deliverer posts sealed events to subscribers, and signs a receipt for each
+// one delivered.
 type Deliverer struct {
-	Client *http.Client
+	Client   *http.Client
+	Receipts *ReceiptSigner
 }
 
-func NewDeliverer() *Deliverer {
-	return &Deliverer{Client: &http.Client{Timeout: 10 * time.Second}}
+func NewDeliverer(receipts *ReceiptSigner) *Deliverer {
+	return &Deliverer{Client: &http.Client{Timeout: 10 * time.Second}, Receipts: receipts}
 }
 
-// Send seals payload to s's key and posts the envelope to s's endpoint.
-func (d *Deliverer) Send(ctx context.Context, s Subscription, payload []byte) error {
+// Send seals payload to s's key and posts the envelope to s's endpoint. It
+// returns the signed receipt for the delivery.
+func (d *Deliverer) Send(ctx context.Context, s Subscription, payload []byte) (*Receipt, error) {
 	key, err := ParseRecipientKey(s.Key)
 	if err != nil {
-		return fmt.Errorf("subscription %s: %w", s.URL, err)
+		return nil, fmt.Errorf("subscription %s: %w", s.URL, err)
 	}
 	env, err := Seal(key, payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	body, err := json.Marshal(env)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := d.Client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%s answered %s", s.URL, resp.Status)
+		return nil, fmt.Errorf("%s answered %s", s.URL, resp.Status)
 	}
-	return nil
+	digest := sha256.Sum256(body)
+	r := &Receipt{
+		Account:        s.Account,
+		URL:            s.URL,
+		EnvelopeSHA256: digest[:],
+		Status:         resp.StatusCode,
+		DeliveredAt:    time.Now().UTC(),
+	}
+	if err := d.Receipts.Sign(r); err != nil {
+		return nil, fmt.Errorf("signing the receipt: %w", err)
+	}
+	return r, nil
 }

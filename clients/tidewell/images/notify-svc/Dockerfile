@@ -5,6 +5,8 @@
 # The build context is that codebase; this file is the workbench's. The
 # webhook sealing it ships (T02) is the codebase's internal/webhook/seal.go at
 # the stage: ECDH P-256, then X25519 + ML-KEM-768 (Go's crypto/mlkem) at
+# migrated. So is its receipt signing (T12), internal/webhook/receipt.go:
+# round-3 Dilithium from CIRCL, then ML-DSA-65 from the same CIRCL at
 # migrated.
 #
 # It needs no lock of the workbench's, unlike booking-api: the codebase's

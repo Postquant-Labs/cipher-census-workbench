@@ -16,7 +16,7 @@ Tidewell Scheduling is a fictional appointment-booking SaaS. Larkspur Managed IT
 
 ## Planted problems
 
-"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
+"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`; `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository; or `unknown` for a problem no published sweep has included yet. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
 
 | ID | What is wrong | Where | Present in | What changes | Detected by product |
 |---|---|---|---|---|---|
@@ -31,6 +31,7 @@ Tidewell Scheduling is a fictional appointment-booking SaaS. Larkspur Managed IT
 | T09 | A certificate SAN names `legacy-billing.tidewell.test`. That host runs on the workbench but is in no grant, so it is a **discovered target**: reported, never touched. | Ingress certificate | all | None. | yes |
 | T10 | **Negative control:** `pq.tidewell.test` already negotiates hybrid key exchange only. No key-exchange finding should be reported above info. | TLS endpoint | all | None. | yes |
 | T11 | `booking-api`'s image is built on Node 22.19.0, whose bundled OpenSSL 3.0 has no ML-KEM, so the service's own outbound TLS (to notify-svc, and any HTTPS it calls) cannot negotiate hybrid key exchange. Nothing in the repository says so: `package.json`'s `engines` allows `>=22`, and the Dockerfile is not in the repository. | the image the `booking/booking-api` Deployment runs (`tidewell.test/booking-api`) | baseline, mid-migration | The image is rebuilt on Node 24.11.1 (OpenSSL 3.5, with ML-KEM) at `migrated` (a resolved finding). The codebase does not change for it. | no, [#39](https://github.com/Postquant-Labs/cipher-census-workbench/issues/39) |
+| T12 | Delivery receipts are signed with round-3 Dilithium (mode 3), from Cloudflare's CIRCL at a pinned version (v1.6.3), adopted before FIPS 204 was published. It is post-quantum, but not ML-DSA: its signatures do not verify as ML-DSA, and no validated module implements it, so the code must be migrated again. | `notify-svc` (Go), receipt signing (`internal/webhook/receipt.go`), with CIRCL in `go.mod`; in the cluster, the `notify/notify-svc` Deployment's image | baseline, mid-migration | Replaced by ML-DSA-65, from the same CIRCL, at the same place at `migrated` (an improved finding). | unknown |
 
 The service account's `get`/`list` covers Secrets in every namespace, because T06 is a key in a Secret. That reads every private key in the cluster, the cert-manager CA's included; no Secret holds another service account's token, so it reaches no further than the grant's own rights.
 
@@ -68,7 +69,7 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T04, T10: `openssl s_client -groups`
 - T05: the `ClusterIssuer` and `Certificate` specs, and the certificate `app.tidewell.test` serves
 - T06: the `notify-mtls` Secret, and that notify-svc mounts it
-- T01, T02, T11: the `booking-api` and `notify-svc` Deployments run the image built from the stage's head of their codebase, `tidewell.test/<repo>:<stage>-<head>`, and are ready (`prove_staged_workload`); booking-api reads its signing key from the `booking-jwt` Secret, an RSA-2048 key
+- T01, T02, T11, T12: the `booking-api` and `notify-svc` Deployments run the image built from the stage's head of their codebase, `tidewell.test/<repo>:<stage>-<head>`, and are ready (`prove_staged_workload`); booking-api reads its signing key from the `booking-jwt` Secret, an RSA-2048 key
 - T11: the running booking-api's own report, `https://app.tidewell.test/version` (verified with Tidewell's CA from the `app-tls` Secret): the commit it was built from is the stage's head, and its Node and OpenSSL are 22.19.0 and 3.0 (no ML-KEM, which OpenSSL added in 3.5) until `migrated`, then 24.11.1 and 3.5
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
 - the ingress's published address: `reachable-ingress-status.sh` (every Ingress's load-balancer status names an address, none `localhost`, at which the sweeper reaches each of its hosts on 443, serving its own certificate)
@@ -80,5 +81,6 @@ Through the repository token, on the codebases as cloned from the forge at the h
 - T02: `notify-svc/internal/webhook/seal.go`, `Seal`: ECDH P-256, then X25519 + ML-KEM-768 at the same place
 - T07: `booking-api/config/dev-jwt.pem` is the committed RSA-2048 key, then gone from the head
 - T08: go-jose in `notify-svc/go.mod`
+- T12: `notify-svc/internal/webhook/receipt.go`, `ReceiptSigner.Sign`: round-3 Dilithium (CIRCL's `sign/dilithium/mode3`), then ML-DSA-65 (`sign/mldsa/mldsa65`) at the same place; CIRCL v1.6.3 in `go.mod` and `go.sum`
 - T11: nothing in `booking-api` names its runtime: `engines` is `>=22`, and there is no Dockerfile, `.nvmrc` or `.node-version`
 - the unplanted codebase: `unplanted-dex.sh` (`tidewell/dex`'s `HEAD` is `main` at the pinned commit, its only ref, with dex's Apache-2.0 license)

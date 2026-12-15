@@ -14,6 +14,10 @@ go build .
   session token booking-api issued (RS256, verified with go-jose).
 - **Webhooks** are encrypted to each subscriber's registered public key
   (`internal/webhook/seal.go`) and posted to its endpoint as a JSON envelope.
+- **Receipts**: each delivered webhook gets a receipt, signed with a
+  post-quantum key notify-svc makes at start (Dilithium, from Cloudflare's
+  CIRCL; `internal/webhook/receipt.go`), and logged with it. The receipt
+  key's public half is logged at start.
 
 Configuration is from the environment (`main.go`):
 
