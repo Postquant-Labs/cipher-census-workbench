@@ -12,7 +12,7 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 
 ## Planted problems
 
-"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`, or `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
+"Detected by product" is from the latest published sweep in the [sweep log](../../docs/sweep-log.md): sweep 1, with census 0.1.0. It is `yes`; `no` plus a link to the gap's public product-gap issue in this repository, never to the private product repository; or `unknown` for a problem no published sweep has included yet. A gap is never dropped from the manifest (ADR-0004), and its issue closes only when a published sweep detects the planted problem (ADR-0007).
 
 | ID | What is wrong | Where | Present in | What changes | Detected by product |
 |---|---|---|---|---|---|
@@ -26,6 +26,7 @@ Harrow & Vale Logistics is a fictional freight company with a legacy, host-based
 | H08 | A client-auth PKCS#12 file is committed, with its password in config (secret exposure). | `portal/certs/client-auth.pfx`, `appsettings.json` | baseline, mid-migration | Removed at `migrated`. | yes |
 | H09 | Bouncy Castle is in the dependency manifest (info). | `dispatch/pom.xml` | all | None. | yes |
 | H10 | The system-wide `known_hosts` on `hv-app01` names `hv-ftp01`, and is world-readable, so the collector can read it through the grant. That host runs on the workbench but is in no grant, so it is a **discovered target**. | `hv-app01` `/etc/ssh/ssh_known_hosts` | all | None. | yes |
+| H11 | The Tomcat connector accepts TLS 1.2 cipher suites with static-RSA key exchange (`TLS_RSA_*`), which have no forward secrecy. They are kept for an old trading partner. | `hv-app01` `server.xml` and the JVM's `java.security`; endpoint `dispatch.harrowvale.test:8443` | baseline, mid-migration | Still accepted at `mid-migration`, after H03's legacy protocols go. The connector refuses them at `migrated` (a resolved finding); the JVM's `java.security` still allows them. | unknown |
 
 H01, H03 and H05 were once thought to be outside what the product detects. Sweep 1 detected all three, and their stage changes. They stay planted whatever a sweep detects (ADR-0004).
 

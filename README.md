@@ -217,7 +217,7 @@ what the manifest says for that stage.
 | Client | Host | Names on the network | Planted problems |
 |---|---|---|---|
 | Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
-| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10 |
+| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10, H11 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
 | Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10; and the running booking-api and notify-svc (T01, T02, T11) |
@@ -645,7 +645,7 @@ restriction is testable without the product.
 then runs the client's stage hooks. There are two kinds; a client may have
 both.
 
-- **A host whose configuration changes** (`hv-app01`, H01 and H03;
+- **A host whose configuration changes** (`hv-app01`, H01, H03 and H11;
   `hv-mail01`, H01 and H05): put a
   `stage-apply` script in `clients/<client>/hosts/<host>/`. Its presence is
   what marks the host as staged. Copy it into the image and run it on every

@@ -26,6 +26,14 @@ RUN sed -i 's/^jdk.tls.disabledAlgorithms=SSLv3, TLSv1, TLSv1.1, /jdk.tls.disabl
       "$JAVA_HOME/conf/security/java.security" \
  && grep -q '^jdk.tls.disabledAlgorithms=SSLv3, DTLSv1.0,' "$JAVA_HOME/conf/security/java.security"
 
+# H11 needs the JVM to allow the static-RSA cipher suites (TLS_RSA_*), which
+# the JDK also disables by default: the same administrator took them out of
+# jdk.tls.disabledAlgorithms for an old trading partner. They stay allowed at
+# every stage; what changes at migrated is the connector's own cipher list
+# (server.xml).
+RUN sed -i 's/^    ECDH, TLS_RSA_\*, /    ECDH, /' "$JAVA_HOME/conf/security/java.security" \
+ && grep -q '^    ECDH, rsa_pkcs1_sha1 usage HandshakeSignature,' "$JAVA_HOME/conf/security/java.security"
+
 # Tomcat: the dispatch endpoint. server.xml is written by stage-apply from
 # server.xml.template; H04's JKS keystore is the committed one.
 COPY clients/harrow-vale/hosts/hv-app01/server.xml.template /usr/local/tomcat/conf/

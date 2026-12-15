@@ -9,6 +9,8 @@
 #         mlkem768x25519-sha256 is offered first from mid-migration on.
 #   H03 - Tomcat's connector accepts TLS 1.0 and 1.1 at baseline; only
 #         TLS 1.2 and 1.3 from mid-migration on.
+#   H11 - Tomcat's connector accepts TLS 1.2's static-RSA cipher suites at
+#         baseline and mid-migration; at migrated it refuses them.
 set -eu
 
 record=/workbench/stages/harrow-vale
@@ -19,13 +21,24 @@ if [ -s "$record" ]; then stage=$(cat "$record"); fi
 # gave it.
 classical_kex=curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256
 
+# Tomcat 10.1's own default cipher list. The static-RSA suites are kept for an
+# old trading partner by leaving out its last term, !kRSA.
+tomcat_ciphers='HIGH:!aNULL:!eNULL:!DES:!RC4:!MD5:!kRSA'
+legacy_ciphers=${tomcat_ciphers%:!kRSA}
+
 case $stage in
   baseline)
     kex=$classical_kex
-    protocols=TLSv1,TLSv1.1,TLSv1.2,TLSv1.3 ;;
-  mid-migration | migrated)
+    protocols=TLSv1,TLSv1.1,TLSv1.2,TLSv1.3
+    ciphers=$legacy_ciphers ;;
+  mid-migration)
     kex=mlkem768x25519-sha256,$classical_kex
-    protocols=TLSv1.2,TLSv1.3 ;;
+    protocols=TLSv1.2,TLSv1.3
+    ciphers=$legacy_ciphers ;;
+  migrated)
+    kex=mlkem768x25519-sha256,$classical_kex
+    protocols=TLSv1.2,TLSv1.3
+    ciphers=$tomcat_ciphers ;;
   *)
     echo "stage-apply: unknown stage for harrow-vale: $stage" >&2
     exit 1 ;;
@@ -37,7 +50,7 @@ cat >/etc/ssh/sshd_config.d/hv-app01-stage.conf <<EOF
 KexAlgorithms $kex
 EOF
 
-sed "s/@PROTOCOLS@/$protocols/" /usr/local/tomcat/conf/server.xml.template \
-  >/usr/local/tomcat/conf/server.xml
+sed -e "s/@PROTOCOLS@/$protocols/" -e "s/@CIPHERS@/$ciphers/" \
+  /usr/local/tomcat/conf/server.xml.template >/usr/local/tomcat/conf/server.xml
 
-echo "stage-apply: hv-app01 configured for $stage (KexAlgorithms ${kex%%,*},...; Tomcat protocols $protocols)"
+echo "stage-apply: hv-app01 configured for $stage (KexAlgorithms ${kex%%,*},...; Tomcat protocols $protocols, ciphers $ciphers)"

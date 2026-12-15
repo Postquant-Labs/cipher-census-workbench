@@ -19,7 +19,7 @@ authorization:
   reference: cipher-census-workbench
 grants:
   - tls_endpoints:
-      - host: dispatch.harrowvale.test # H03, H04
+      - host: dispatch.harrowvale.test # H03, H04, H11
         port: 8443
       - host: mail.harrowvale.test # H05, through STARTTLS on port 25
         starttls: smtp
