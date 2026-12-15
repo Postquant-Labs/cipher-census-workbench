@@ -1,0 +1,31 @@
+# /etc/ssl/openssl.cnf on hv-customs01: OpenSSL's system-wide configuration,
+# which puts the host in FIPS mode (H13). Every program that loads it (nginx,
+# the openssl command) gets the FIPS provider, activated with the base
+# provider (encoders and decoders, which the FIPS provider leaves out), and
+# fips=yes as the default property, so only the FIPS provider's approved
+# algorithms are fetched (the base provider's encoders and decoders are
+# fips=yes too). The default provider is not activated.
+#
+# The FIPS provider is the one an administrator built from OpenSSL 3.5.5's
+# source (hosts/hv-customs01/Dockerfile); fipsmodule.cnf, which
+# `make install_fips` wrote, holds its section, fips_sect, with the module's
+# MAC. No CMVP certificate covers that build (clients/harrow-vale/MANIFEST.md).
+
+config_diagnostics = 1
+openssl_conf = openssl_init
+
+.include /etc/ssl/fipsmodule.cnf
+
+[openssl_init]
+providers = provider_sect
+alg_section = algorithm_sect
+
+[provider_sect]
+fips = fips_sect
+base = base_sect
+
+[base_sect]
+activate = 1
+
+[algorithm_sect]
+default_properties = fips=yes

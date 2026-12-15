@@ -3,7 +3,7 @@
 Date: 2026-12-06
 Status: Accepted
 
-Every minimal SSH access grant on the workbench (Quillfeather's `grant-minimal` on `qf-web01`, Harrow & Vale's `grant-collector` on `hv-app01` and `hv-mail01`) is the exact `authorized_keys` line the product prints when it refuses a grant (the product checks that an SSH grant gives no shell, under its rule that every access grant is read-only):
+Every minimal SSH access grant on the workbench (Quillfeather's `grant-minimal` on `qf-web01`, Harrow & Vale's `grant-collector` on `hv-app01`, `hv-mail01` and `hv-customs01`) is the exact `authorized_keys` line the product prints when it refuses a grant (the product checks that an SSH grant gives no shell, under its rule that every access grant is read-only):
 
 ```
 restrict,command="/usr/local/bin/census collect --client '<client>' --stdout" <public key> cipher-census

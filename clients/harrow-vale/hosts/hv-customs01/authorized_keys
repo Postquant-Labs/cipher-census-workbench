@@ -1,0 +1,10 @@
+# ~larkspur/.ssh/authorized_keys on hv-customs01: the SSH access grant Harrow
+# & Vale Logistics gives Larkspur Managed IT. The manifest names one
+# forced-command key for hv-app01, hv-mail01 and hv-customs01, so this is the
+# same key as on hv-app01 (throwaway-keys/grants/grant-collector), with the
+# same line.
+#
+# grant-collector: the line the product prints, forced to its read-only
+# collector for this client; `restrict` refuses forwarding and a PTY
+# (docs/adr/0006-host-grants-force-the-products-collector.md).
+restrict,command="/usr/local/bin/census collect --client 'Harrow & Vale Logistics' --stdout" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINkzl/bY12di6XUtgX9R5wNzkXueRc/cszNn611r+rYE cipher-census

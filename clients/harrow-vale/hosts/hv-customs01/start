@@ -1,0 +1,7 @@
+#!/bin/sh
+# hv-customs01's startup: start sshd beside nginx, then run nginx in the
+# foreground as the container's main process. Nothing on it changes between
+# stages, so there is no stage-apply.
+set -eu
+start-sshd
+exec nginx -g 'daemon off;'

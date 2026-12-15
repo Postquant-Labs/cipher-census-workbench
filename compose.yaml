@@ -78,6 +78,8 @@ services:
         condition: service_healthy
       hv-mail01:
         condition: service_healthy
+      hv-customs01:
+        condition: service_healthy
       hv-ftp01:
         condition: service_healthy
       forge:
@@ -202,6 +204,24 @@ services:
       - stages:/workbench/stages:ro # applied on every start
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck"] # Postfix's SMTP greeting and sshd
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+  # Nothing on hv-customs01 changes between stages, so it does not mount the
+  # stages volume.
+  hv-customs01:
+    build:
+      context: .
+      dockerfile: clients/harrow-vale/hosts/hv-customs01/Dockerfile
+    hostname: hv-customs01
+    networks:
+      workbench:
+        aliases: [customs.harrowvale.test]
+    healthcheck:
+      # nginx's HTTPS, sshd, and the FIPS provider active (H13), as
+      # `openssl list -providers -verbose` shows it to the grant's account
+      test: ["CMD", "/usr/local/bin/healthcheck"]
       interval: 2s
       timeout: 5s
       retries: 15

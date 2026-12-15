@@ -18,10 +18,12 @@ from the public key or certificate) stay stable across runs and stages
 | `hv-mail01/ssh_host_rsa_key` (+ `.pub`) | RSA-3072 SSH host key, the host's only one | `hv-mail01` sshd | H02 |
 | `hv-mail01/dh1024.pem` | 1024-bit finite-field DH parameters | `hv-mail01` Postfix, at `baseline` and `mid-migration` (`/etc/postfix/dh1024.pem`) | H05 |
 | `hv-mail01/smtpd.key`, `hv-mail01/smtpd.crt` | RSA-2048 key and its self-signed certificate for `mail.harrowvale.test` (and `hv-mail01`), valid to 2036 | `hv-mail01` Postfix, for STARTTLS | none; RSA because TLS 1.2's DHE suites, through which H05 shows, all authenticate with RSA |
+| `hv-customs01/ssh_host_rsa_key` (+ `.pub`) | RSA-3072 SSH host key, the host's only one | `hv-customs01` sshd | none |
+| `hv-customs01/customs.harrowvale.test.key`, `hv-customs01/customs.harrowvale.test.crt` | ECDSA P-256 key and its self-signed certificate for `customs.harrowvale.test` (and `hv-customs01`), valid to 2036 | `hv-customs01` nginx | none; the endpoint through which H13 shows |
 | `hv-ftp01/ssh_host_ed25519_key` (+ `.pub`) | Ed25519 SSH host key, the host's only one, fingerprint `SHA256:HE8raoH7zn2D0zbz+q1K0eorj0r/6I/+7KBxziLjqLM` | `hv-ftp01` sshd; its public key is the entry in `hv-app01`'s `/etc/ssh/ssh_known_hosts` | none (H10's discovered target) |
 | `portal/client-auth.pfx` | PKCS#12, password `hv-portal-2019` (in the portal's `appsettings.json`), holding an RSA-2048 key and its self-signed client-auth certificate for `portal.harrowvale.test`, valid to 2036 | the `portal` codebase on the forge, as `certs/client-auth.pfx`, at `baseline` and `mid-migration` | H08 |
 | `tallowquill/print-agent.jks` | JKS keystore, password `tallowquill`, holding one entry, `print-agent`: an RSA-2048 key and its certificate for `hv-app01.agents.tallowquill.test`, issued by `Tallowquill Agent CA` (RSA-2048, self-signed, in the entry's chain), both valid to 2036. Tallowquill Labelware is a fictional vendor | `hv-app01`, at `/opt/tallowquill/print-agent/conf/print-agent.jks`; mounted read-only in the sweeper for the H12 self-check | H12 |
-| `grants/grant-collector` (+ `.pub`) | Ed25519 SSH key, forced command, no forwarding or PTY on `hv-app01` and `hv-mail01` | the sweeper, as `larkspur@hv-app01` and `larkspur@hv-mail01` | none (the access grant) |
+| `grants/grant-collector` (+ `.pub`) | Ed25519 SSH key, forced command, no forwarding or PTY on `hv-app01`, `hv-mail01` and `hv-customs01` | the sweeper, as `larkspur@hv-app01`, `larkspur@hv-mail01` and `larkspur@hv-customs01` | none (the access grant) |
 
 The keystore was generated once, with keytool from OpenJDK 21, by:
 
@@ -76,7 +78,7 @@ all three: change them together.
 
 The SSH keys were generated once, with OpenSSH, by
 `ssh-keygen -t rsa -b 3072 -N '' -C '<host> host key (Harrow & Vale Logistics, throwaway)'`
-(`hv-app01`, `hv-mail01`),
+(`hv-app01`, `hv-mail01`, `hv-customs01`),
 `ssh-keygen -t ed25519 -N '' -C 'hv-ftp01 host key (Harrow & Vale Logistics, throwaway)'`
 and `ssh-keygen -t ed25519 -N '' -C 'grant-collector (Harrow & Vale Logistics, throwaway)'`.
 `hv-ftp01`'s fingerprint is also held by `hosts/hv-app01/healthcheck` and the
@@ -91,6 +93,15 @@ openssl dhparam -out dh1024.pem 1024
 openssl req -x509 -newkey rsa:2048 -nodes -keyout smtpd.key -out smtpd.crt -days 3650 -sha256 \
   -subj "/CN=mail.harrowvale.test/O=Harrow & Vale Logistics" \
   -addext "subjectAltName=DNS:mail.harrowvale.test,DNS:hv-mail01"
+```
+
+`hv-customs01`'s certificate was generated once, with OpenSSL 3.5, by:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -keyout customs.harrowvale.test.key -out customs.harrowvale.test.crt -days 3650 -sha256 \
+  -subj "/CN=customs.harrowvale.test/O=Harrow & Vale Logistics" \
+  -addext "subjectAltName=DNS:customs.harrowvale.test,DNS:hv-customs01"
 ```
 
 The portal's client-auth PKCS#12 file was generated once, with OpenSSL 3.5,

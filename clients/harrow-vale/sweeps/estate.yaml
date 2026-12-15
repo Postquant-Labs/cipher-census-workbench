@@ -23,6 +23,8 @@ grants:
         port: 8443
       - host: mail.harrowvale.test # H05, through STARTTLS on port 25
         starttls: smtp
+      - host: customs.harrowvale.test # H13
+        port: 443
   - repository: https://forge.larkspur.test/harrow-vale/dispatch.git # H06, H09
     token_file: repo-token
     ca_file: workbench-ca.crt
@@ -42,3 +44,8 @@ grants:
     identity_file: grants/grant-collector
     # clients/harrow-vale/throwaway-keys/hv-mail01/ssh_host_rsa_key.pub
     host_key: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCgYD/xoG8t/rB4+ZxNZWudH3fZqRw3QTiB/fHkwTBesJN6zQbc77LGbk01H2OZwhCfaVJfmPygCItELLTymVisad6x2DDfjHpzDUsL+36bn/dtwku9N8YZdZZLjz0uPyfJyeIw2H5ZlSLLVJCBAaXmIX9u6ZGekko4bZL5CQjQXWAbVLya1SiW5njy+bOkshPzHbaj+YgajbNoQys6kN+1b+YRJicAt2VE9oii1zgVEVY9AxKwxydJr1uv/vDMs3dyZv5QmzzUg50ZynfIsAVkbCUDoFv1LXmF22tqC2zRLz/8ZgXKGp6Yz7LHKbKeytSa97sh4MSpqwBQEsBV3A7/kY9VXTkcD2fSnTdIc/m2ChPtCoLRzl9uoTE7cG1q84DMWFL2lLiHwdSdjIJsB3bMKhaYlFl3BJFQPk6pisCpIZkXgU2FPly5wY70mmCHLccQL90YWEOAXK8N80Bh3ggiBiPcqRkH0ktuQZNmM/ePNlvmZbZb5+QyinCZLBZ72+E=
+  - ssh: hv-customs01 # H13
+    user: larkspur
+    identity_file: grants/grant-collector
+    # clients/harrow-vale/throwaway-keys/hv-customs01/ssh_host_rsa_key.pub
+    host_key: ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDSmclviOh/o9XSNHGY1tMKDEDyiVrRSj3KY+DFYuqLtjZ6uNBoMLoIt+DKMhC6AvoIXzjbuTCU6vv2wZ1SSq1/teaaft7fWXGlmPhb6YaGDfdNQ2n5P5o19drHvT01K4X1Cv0nZ1BBhhWJmkwAeMDsSEpQKKg9Gd4HwyKArouIUVqqtn32xYZFxJA0xecvc5Tnu4Uv3x1j1aT9ar+wJugAmSaZFQb/NFuuDMSzeFuZOzrVut3sKryjqeLO+wHbpx0lMvT3kS9pIg4nINur1i5/SDfxdemDOlC7demcpwyFCFwDTlYZmn7D+6whrsJWyJcam0F9TQ/RN5/kREdxQWE6MirRKQwIz10C5VBjKDJGVjLs+BoTg+WPFc6UPTDeh6o4wmiAdbfyv0VlSgLWMamRayrJOYW5o9apMK1Pkqc4ZWT9H4+XIJP6+VIrPQ2qniy52ZktftrtoBEj9Xfe/IKeRDLJShi2TCoLCGHIABwhxU+LN7KRFSU29cSZBePfvX0=

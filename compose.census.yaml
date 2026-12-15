@@ -19,3 +19,5 @@ services:
     volumes: [*census]
   hv-mail01:
     volumes: [*census]
+  hv-customs01:
+    volumes: [*census]

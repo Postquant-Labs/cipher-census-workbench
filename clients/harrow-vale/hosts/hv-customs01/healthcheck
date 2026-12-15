@@ -1,0 +1,22 @@
+#!/bin/sh
+# hv-customs01 is healthy when nginx serves HTTPS and sshd answers, and the
+# host is in FIPS mode on the provider built from OpenSSL 3.5.5's source
+# (H13): `openssl list -providers -verbose`, run as larkspur, the account the
+# SSH access grants log in as, so with the configuration it can read, shows
+# that FIPS provider active, by name, version and build, with the base
+# provider and without the default one. The sweeper cannot run anything here
+# (its grant runs only the collector), so this is where the provider is
+# proved; checks/harrow-vale/H13-unvalidated-fips-provider.sh proves from the
+# sweeper what the endpoint allows and refuses because of it.
+set -eu
+curl -kfsS -o /dev/null https://localhost/
+sshd-healthy
+providers=$(runuser -u larkspur -- openssl list -providers -verbose)
+# The fips provider's block: from its "  fips" line to the next provider's.
+fips=$(printf '%s\n' "$providers" | awk '/^  [a-z]/ { p = ($1 == "fips") } p')
+printf '%s\n' "$fips" | grep -qx '    name: OpenSSL FIPS Provider'
+printf '%s\n' "$fips" | grep -qx '    version: 3.5.5'
+printf '%s\n' "$fips" | grep -qx '    build info: 3.5.5'
+printf '%s\n' "$fips" | grep -qx '    status: active'
+printf '%s\n' "$providers" | grep -qx '  base'
+if printf '%s\n' "$providers" | grep -qx '  default'; then exit 1; fi

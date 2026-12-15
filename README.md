@@ -80,7 +80,7 @@ To sweep through those grants with a `census` you built yourself, mount it
 over the stub:
 
 ```sh
-make up CENSUS_BIN=/path/to/census   # qf-web01, hv-app01 and hv-mail01
+make up CENSUS_BIN=/path/to/census   # qf-web01, hv-app01, hv-mail01 and hv-customs01
 ```
 
 The binary must run on the hosts (Linux, the hosts' architecture; the
@@ -219,6 +219,7 @@ what the manifest says for that stage.
 | Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
 | Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10, H11, H12 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
+| Harrow & Vale Logistics | `hv-customs01` (nginx in FIPS mode, sshd) | `customs.harrowvale.test` (HTTPS on 443) | H13 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
 | Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10; and the running booking-api and notify-svc (T01, T02, T11, T12, T13) |
 | Tidewell Scheduling | `tw-billing01` (nginx), in no grant | `legacy-billing.tidewell.test` (HTTPS) | none: the discovered target of T09 |
@@ -243,6 +244,19 @@ the grant, sees it. `hv-app01`'s healthcheck proves the installed keystore is th
 committed one, read as `larkspur`; the H12 self-check runs `keytool -list -v`
 on the committed one, which the sweeper mounts read-only at
 `/workbench/vendor-keys/harrow-vale/tallowquill`.
+
+`hv-customs01`, Harrow & Vale's customs-filing gateway, runs in FIPS mode
+(H13): its system-wide `/etc/ssl/openssl.cnf` activates an OpenSSL FIPS
+provider, built in its image from OpenSSL 3.5.5's pinned source tarball, and
+makes it the default for nginx and every other program that loads that
+configuration. No CMVP certificate covers that build (the manifest says how to
+check). `hv-customs01`'s healthcheck proves the provider: `openssl list
+-providers -verbose`, run as `larkspur`, shows it active, as version and build
+3.5.5, and no default provider. The H13 self-check proves from the sweeper,
+with `openssl s_client`, that the endpoint refuses what FIPS mode disallows
+(ChaCha20-Poly1305, X25519, X448), though nginx's settings are its defaults,
+and accepts what it allows. That proves FIPS mode, not which provider, so the
+healthcheck is what ties the endpoint to the unvalidated build.
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
