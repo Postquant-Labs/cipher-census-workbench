@@ -4,6 +4,8 @@ Every published sweep of the workbench with the licensed product, gaps included 
 
 **Rows are append-only.** A sweep's row is never edited once published. A later sweep adds a new row, even when it only re-checks a gap.
 
+Anything in an unplanted codebase that looks like a real vulnerability is never described here: a row says only that a finding was withheld under ADR-0008, until the project fixes it or 90 days pass.
+
 Only counts and detection values are published here. The reports themselves stay out of the repository until the product can render a public excerpt (ADR-0003).
 
 | Sweep | Date (UTC) | Product | Workbench commit | Quillfeather | Harrow & Vale | Tidewell | Product gaps |

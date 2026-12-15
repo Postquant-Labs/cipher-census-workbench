@@ -507,7 +507,13 @@ binary keystore.
 An unplanted codebase is a real open-source project that a fictional client
 owns, on the forge unmodified, so its findings are real and nobody staged
 them. Each is pinned to a commit in `clients/unplanted-codebases`, the only
-place the pins are kept, and nothing of it is committed to this repository:
+place the pins are kept, and nothing of it is committed to this repository.
+Each is included only under its license and after its maintainers have been
+given notice, and is removed if they object (dex's and node-oidc-provider's,
+added before that rule, are owed notice). Its algorithms are published
+as ordinary findings; anything in it that looks like a real vulnerability is
+reported privately to the project, and the sweep log says only that a finding
+was withheld, until it is fixed or 90 days pass (ADR-0008):
 
 | Client | On the forge | Upstream | License |
 |---|---|---|---|
@@ -536,12 +542,22 @@ place the pins are kept, and nothing of it is committed to this repository:
   byte for byte a file from a project's history, renamed or not (with a
   self-test that a committed copy is caught).
 
-To add one, add its line to `clients/unplanted-codebases`, add
-`checks/<client>/unplanted-<repo>.sh` calling
-`prove_unplanted_codebase <client> <repo>` (teach it the project's license
-if it is neither Apache-2.0 nor MIT), add `<repo>` to the client's
-`grant-repo-token.sh`, credit the project below, and mention it in the
-client's manifest.
+To add one (ADR-0008):
+
+1. Check that its license permits it.
+2. Give its maintainers notice: open a Discussion on the project (an issue,
+   where it has no Discussions) saying that it is used unmodified on this
+   public demonstration workbench, what the workbench publishes about it,
+   and that it will be removed if they ask. Do not wait for an answer.
+3. Add its line to `clients/unplanted-codebases`, add
+   `checks/<client>/unplanted-<repo>.sh` calling
+   `prove_unplanted_codebase <client> <repo>` (teach it the project's license
+   if it is neither Apache-2.0 nor MIT), add `<repo>` to the client's
+   `grant-repo-token.sh`, credit the project below with its license and a link
+   to the notice, and mention it in the client's manifest.
+
+If its maintainers object, remove all of that; sweep-log rows that mention it
+stay.
 
 ### A codebase that changes between stages
 
@@ -740,7 +756,10 @@ product is licensed separately and is not included.
 ### Credits
 
 The unplanted codebases are other people's work, used unmodified and under
-their own licenses. They are not vendored: nothing of them is in this
+their own licenses. Each project's maintainers are given notice, which its
+credit links, and may have it removed (ADR-0008); dex's and
+node-oidc-provider's are owed notice, and their credits will link it once
+given. They are not vendored: nothing of them is in this
 repository, which only names the commit to fetch.
 
 - [dex](https://github.com/dexidp/dex), by the Dex authors, Apache License 2.0

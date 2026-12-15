@@ -48,6 +48,10 @@ _Avoid_: Root CA, Larkspur CA, test CA
 A real open-source project that a fictional client owns, on the forge unmodified at a pinned commit, whose findings nobody staged. It is fetched, never committed to the workbench.
 _Avoid_: Wild repo, third-party target
 
+**Notice**:
+A public message to an unplanted codebase's maintainers, on their own project, that it is used unmodified on the workbench, with an offer to remove it. It informs; it does not ask permission.
+_Avoid_: Consent, permission request, heads-up
+
 **Published report**:
 A report the product produced against the workbench, committed to the workbench so anyone can compare it with what it describes.
 _Avoid_: Sample report, demo output
