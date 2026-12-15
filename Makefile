@@ -16,6 +16,10 @@ ifneq ($(CENSUS_BIN),)
 export CENSUS_BIN_PATH := $(abspath $(CENSUS_BIN))
 COMPOSE += --file compose.census.yaml
 endif
+# The licence file that census (the licensed product) runs under, for
+# `make sweep CENSUS_LICENSE=<path>`: copied into the sweeper for that sweep
+# only, and never committed (scripts/sweep).
+CENSUS_LICENSE ?=
 PROJECT_FILTER := --filter label=com.docker.compose.project=$(PROJECT)
 # What the scripts need to find the workbench, and Tidewell's cluster
 # (<project>-tidewell, scripts/cluster).
@@ -66,8 +70,8 @@ down: ## Stop the workbench; remove its containers, networks, volumes and cluste
 check: ## Run the self-checks from the sweeper (needs `make up`)
 	$(COMPOSE) exec -T sweeper /workbench/checks/run.sh $(ONLY)
 
-sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path>
-	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" scripts/sweep $(CLIENT) $(STAGE)
+sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>
+	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" CENSUS_LICENSE_PATH="$(if $(CENSUS_LICENSE),$(abspath $(CENSUS_LICENSE)))" scripts/sweep $(CLIENT) $(STAGE)
 
 lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, and for a Tidewell image lock out of step with its stage
 	scripts/secret-scan.sh

@@ -7,14 +7,18 @@
 #   scripts/sweep CLIENT [STAGE]
 #
 # CENSUS_BIN_PATH is the census binary (the Makefile sets it from
-# CENSUS_BIN), and COMPOSE the workbench's `docker compose` command.
+# CENSUS_BIN), CENSUS_LICENSE_PATH the licence file it runs under (from
+# CENSUS_LICENSE), and COMPOSE the workbench's `docker compose` command.
 #
 # 1. With STAGE, moves CLIENT to it first (scripts/stage, as `make stage`).
-# 2. Copies the binary, CLIENT's definitions (clients/<client>/sweeps/*.yaml)
-#    and the ledger (census-out/ledger/, if there is one) into the sweeper,
-#    and runs sweeper/sweep-run there: it sweeps each definition, the ones
-#    named *.refused.yaml first, which the product must refuse; for a client
-#    with stages it then runs `census progress`.
+# 2. Copies the binary, the licence, CLIENT's definitions
+#    (clients/<client>/sweeps/*.yaml) and the ledger (census-out/ledger/, if
+#    there is one) into the sweeper, and runs sweeper/sweep-run there: it
+#    sweeps each definition, the ones named *.refused.yaml first, which the
+#    product must refuse; for a client with stages it then runs
+#    `census progress`. The licence is removed from the sweeper as soon as the
+#    sweep ends, whether or not it succeeded, and never comes back with the
+#    reports.
 # 3. Copies the reports back to census-out/<client>/<time>-<stage>/, and the
 #    ledger, with this sweep added, back to census-out/ledger/.
 #    census-out/ is git-ignored: reports stay out of the repository
@@ -28,7 +32,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 die() { printf 'scripts/sweep: %s\n' "$*" >&2; exit 1; }
-usage="usage: make sweep CLIENT=<client> [STAGE=<stage>] CENSUS_BIN=<path>"
+usage="usage: make sweep CLIENT=<client> [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>"
 
 # The binary first: without it nothing else is looked at, so this fails
 # clearly anywhere, with no workbench up (CI checks it).
@@ -39,6 +43,18 @@ includes it). $usage"
 [ -f "$bin" ] && [ -x "$bin" ] || die "CENSUS_BIN=$bin is not an executable file (a locally built census)"
 [ "$(od -An -tx1 -N4 "$bin" | tr -d ' \n')" = 7f454c46 ] \
   || die "CENSUS_BIN=$bin is not a Linux (ELF) binary: the sweeper and the hosts are Linux containers, so build census for Linux (a static musl build runs on every one)"
+
+# The licence next, for the same reason: census refuses to sweep without
+# one. It is the licensee's, so it is only ever copied into the sweeper for
+# this sweep, never into the repository or census-out/. Only its form is
+# checked here: census itself checks it offline, in the sweeper, before
+# sweeping (sweeper/sweep-run).
+license=${CENSUS_LICENSE_PATH-}
+[ -n "$license" ] || die "CENSUS_LICENSE is not set: pass the licence file census runs under (the
+licensee's own; the workbench never includes it). $usage"
+[ -f "$license" ] && [ -r "$license" ] || die "CENSUS_LICENSE=$license is not a readable file"
+grep -q -- '-----BEGIN CIPHER-CENSUS LICENSE-----' "$license" \
+  || die "CENSUS_LICENSE=$license is not a census licence file (no BEGIN CIPHER-CENSUS LICENSE block)"
 
 client=${1-}
 stage=${2-}
@@ -86,10 +102,11 @@ run=$out/$client/$(date -u +%Y%m%dT%H%M%SZ)-$stage
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# What goes into the sweeper: the binary, the runner, the definitions and the
-# ledger, under one directory.
+# What goes into the sweeper: the binary, the licence, the runner, the
+# definitions and the ledger, under one directory.
 mkdir -p "$tmp/in/definitions" "$tmp/in/ledger"
 cp "$bin" "$tmp/in/census"
+install -m 600 "$license" "$tmp/in/license.lic"
 cp sweeper/sweep-run "$tmp/in/sweep-run"
 cp "${definitions[@]}" "$tmp/in/definitions/"
 [ -d "$out/ledger" ] && cp -R "$out/ledger/." "$tmp/in/ledger/"
@@ -104,6 +121,10 @@ tar -C "$tmp/in" -cf - . \
       && install -m 755 $work/census /usr/local/bin/census && rm $work/census"
 rc=0
 "${compose[@]}" exec -T sweeper bash "$work/sweep-run" "$client" "$client_name" "$staged" || rc=$?
+# sweep-run removes the licence when it exits; this covers a run that never
+# started, so it is gone before anything is copied back.
+"${compose[@]}" exec -T sweeper rm -f "$work/license.lic" \
+  || die "could not remove the licence from the sweeper ($work/license.lic): remove it, or make down"
 
 # Whatever the sweep wrote comes back, even when it failed part way.
 mkdir -p "$tmp/back"

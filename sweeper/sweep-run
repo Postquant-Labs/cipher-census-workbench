@@ -8,10 +8,13 @@
 # CLIENT is the client's directory (clients/<client>), CLIENT-NAME its name
 # as its sweep definitions give it, and STAGED 1 for a client with stages.
 #
-# In its own directory it finds definitions/ (the client's sweep
-# definitions) and ledger/ (the ledger, kept between runs on the presenter's
-# machine), and writes out/:
+# In its own directory it finds license.lic (the licence census runs under),
+# definitions/ (the client's sweep definitions) and ledger/ (the ledger, kept
+# between runs on the presenter's machine), and writes out/:
 #
+# - Runs census under license.lic (CIPHER_CENSUS_LICENSE), and stops before
+#   sweeping anything unless `census license status` accepts it. Removes it
+#   when it exits, however it exits.
 # - Puts the client's grant files beside the definitions, owner-only, as the
 #   product requires and the read-only mounts cannot be: grants/ (SSH grant
 #   keys), repo-token, kubeconfig and workbench-ca.crt.
@@ -33,6 +36,12 @@ export CIPHER_CENSUS_LEDGER=$work/ledger
 mkdir -p out "$CIPHER_CENSUS_LEDGER"
 fail() { printf 'sweeper/sweep-run: %s\n' "$*" >&2; exit 1; }
 
+# The licence: the licensee's, here for this sweep only.
+export CIPHER_CENSUS_LICENSE=$work/license.lic
+trap 'rm -f "$CIPHER_CENSUS_LICENSE"' EXIT
+[ -f "$CIPHER_CENSUS_LICENSE" ] || fail "no licence in $work (scripts/sweep copies CENSUS_LICENSE here)"
+chmod 600 "$CIPHER_CENSUS_LICENSE"
+
 # The grant files, from the sweeper's read-only mounts (compose.yaml).
 defs=$work/definitions
 if [ -d "/workbench/grants/$client" ]; then
@@ -46,6 +55,7 @@ fi
 install -m 644 /usr/local/share/ca-certificates/workbench-ca.crt "$defs/workbench-ca.crt"
 
 census --version
+census license status || fail "census does not accept CENSUS_LICENSE (above): nothing was swept"
 
 shopt -s nullglob
 for def in "$defs"/*.refused.yaml; do

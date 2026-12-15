@@ -53,7 +53,8 @@ make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # each manifest gap links its product-gap issue, that no
              # tracked file links the private product repository, and that
              # each of Tidewell's image locks is in step with its stage
-make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census   # sweep with the product
+make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
+             # sweep with the product
              # (see "Sweeping with the product")
 make logs    # container logs, and the cluster's pods and events
 make help    # list targets
@@ -98,25 +99,34 @@ over-privileged SSH key (`overprivileged.refused.yaml`), and corrected
 (`minimal.yaml`); Harrow & Vale's and Tidewell's (`estate.yaml`), which
 serve every stage. Keys, tokens and kubeconfigs are referenced by path,
 relative to the definition, and never inlined. To sweep a client with a
-`census` you built yourself:
+`census` you built yourself, and the licence it runs under:
 
 ```sh
 make up CENSUS_BIN=/path/to/census     # the hosts' collector is that census
-make sweep CLIENT=quillfeather CENSUS_BIN=/path/to/census
-make sweep CLIENT=harrow-vale STAGE=mid-migration CENSUS_BIN=/path/to/census
+make sweep CLIENT=quillfeather CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
+make sweep CLIENT=harrow-vale STAGE=mid-migration CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
 ```
+
+The licence is the licensee's own, like the binary: the workbench never
+commits it (`*.lic` is git-ignored), and `make sweep` copies it into the
+sweeper for that sweep only.
 
 `make sweep` (`scripts/sweep`, with `sweeper/sweep-run` inside the
 sweeper):
 
 1. Refuses to start without `CENSUS_BIN`, or with a file that is not a Linux
-   executable, or when a host one of the client's SSH grants reaches does not
+   executable; without `CENSUS_LICENSE`, or with a file that is not a census
+   licence; or when a host one of the client's SSH grants reaches does not
    run that same `census` as its collector (bring the workbench up with
    `make up CENSUS_BIN=<path>` first; Tidewell has no SSH grant).
 2. With `STAGE`, moves the client to that stage first, as `make stage` does
    (forward only). Without it, sweeps the client at its current stage.
 3. Copies the binary into the sweeper (`/usr/local/bin/census`), with the
-   definitions and the ledger, and puts the grant files beside the
+   licence, the definitions and the ledger. census runs under that licence
+   (`CIPHER_CENSUS_LICENSE`), and nothing is swept unless
+   `census license status` accepts it; the licence is removed from the
+   sweeper when the sweep ends, whether or not it succeeded, and never comes
+   back to `census-out/`. It also puts the grant files beside the
    definitions there, readable by their owner alone as the product requires:
    `grants/` (the client's SSH grant keys), `repo-token` (its seed-time
    repository token, ADR-0005), `kubeconfig` (Tidewell's cluster grant) and
@@ -144,7 +154,8 @@ from the forge itself, and the sweep sees each codebase as the forge holds it at
 Full reports never go in the repository (ADR-0003): they hold the paid
 guidance. Only public excerpts are committed, by #11's procedure. Nothing in
 CI runs the product; CI checks only that `make sweep` without `CENSUS_BIN`
-fails, naming it.
+fails, naming it, and that with a Linux binary but without a licence, or
+with a file that is not one, it fails naming `CENSUS_LICENSE`.
 
 Set `PROJECT=<name>` on any target to run a second copy side by side (for
 example in another git worktree). Tidewell's kind cluster is named after it,

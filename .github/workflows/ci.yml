@@ -35,6 +35,22 @@ jobs:
           fi
           cat "$RUNNER_TEMP/sweep.err"
           grep -q 'CENSUS_BIN is not set' "$RUNNER_TEMP/sweep.err"
+      # With a Linux binary (any ELF executable will do: it is never run) but
+      # no licence, or a file that is not one, make sweep refuses next,
+      # naming CENSUS_LICENSE.
+      - name: make sweep without CENSUS_LICENSE fails clearly
+        run: |
+          if make sweep CLIENT=quillfeather CENSUS_BIN=/usr/bin/true 2> "$RUNNER_TEMP/lic.err"; then
+            echo "make sweep ran without CENSUS_LICENSE"; exit 1
+          fi
+          cat "$RUNNER_TEMP/lic.err"
+          grep -q 'CENSUS_LICENSE is not set' "$RUNNER_TEMP/lic.err"
+          echo 'not a licence' > "$RUNNER_TEMP/bogus.lic"
+          if make sweep CLIENT=quillfeather CENSUS_BIN=/usr/bin/true CENSUS_LICENSE="$RUNNER_TEMP/bogus.lic" 2> "$RUNNER_TEMP/lic.err"; then
+            echo "make sweep ran with a file that is not a licence"; exit 1
+          fi
+          cat "$RUNNER_TEMP/lic.err"
+          grep -q 'is not a census licence file' "$RUNNER_TEMP/lic.err"
 
   check:
     runs-on: ubuntu-24.04

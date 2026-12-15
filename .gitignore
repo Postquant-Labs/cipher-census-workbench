@@ -5,3 +5,6 @@
 # Sweep reports and the ledger (make sweep, scripts/sweep): never committed
 # (docs/adr/0003-published-reports-carry-a-guidance-sample.md).
 census-out/
+# census licence files (make sweep CENSUS_LICENSE=<path>): the licensee's own,
+# never committed.
+*.lic
