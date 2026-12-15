@@ -220,7 +220,7 @@ what the manifest says for that stage.
 | Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10, H11 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
-| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10; and the running booking-api and notify-svc (T01, T02, T11, T12) |
+| Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10; and the running booking-api and notify-svc (T01, T02, T11, T12, T13) |
 | Tidewell Scheduling | `tw-billing01` (nginx), in no grant | `legacy-billing.tidewell.test` (HTTPS) | none: the discovered target of T09 |
 
 `hv-ftp01` is a **discovered target**: it runs on the workbench network, but
@@ -240,7 +240,7 @@ grant.
 | Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05 |
 | Harrow & Vale Logistics | `harrow-vale/dispatch` (Java), staged | H06, H09 |
 | Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
-| Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07 (T11 is in its image) |
+| Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07, T13 (T11 is in its image) |
 | Tidewell Scheduling | `tidewell/notify-svc` (Go), staged | T02, T08, T12 |
 | Tidewell Scheduling | `tidewell/dex` (Go), [dexidp/dex](https://github.com/dexidp/dex), unplanted | none: real findings |
 | Harrow & Vale Logistics | `harrow-vale/node-oidc-provider` (Node), [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider), unplanted | none: real findings |
@@ -345,7 +345,7 @@ and fails if its node, its network or its admin kubeconfig is left.
   commit and the stage, and booking-api reports the commit, its Node and its
   OpenSSL at `https://app.tidewell.test/version`. The Dockerfiles are the
   workbench's, not the codebases', so nothing in a repository names the
-  release an image runs on. The T01, T02, T11 and T12 self-checks prove, through
+  release an image runs on. The T01, T02, T11, T12 and T13 self-checks prove, through
   the grant, that each Deployment runs the image built from its stage's head
   and is ready (`prove_staged_workload`, `checks/lib.sh`). The forge is
   seeded before the cluster comes up, for that.

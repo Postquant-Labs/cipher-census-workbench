@@ -11,6 +11,10 @@ function listFor(accountId) {
   return [...bookings.values()].filter((b) => b.accountId === accountId);
 }
 
+function get(id) {
+  return bookings.get(id);
+}
+
 function create(accountId, { serviceId, startsAt }) {
   const booking = {
     id: crypto.randomUUID(),
@@ -23,4 +27,4 @@ function create(accountId, { serviceId, startsAt }) {
   return booking;
 }
 
-module.exports = { listFor, create };
+module.exports = { listFor, get, create };

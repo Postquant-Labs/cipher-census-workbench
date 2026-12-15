@@ -6,7 +6,9 @@
 # codebase's, so nothing in the repository names the Node release the image
 # runs on (T11): NODE_BASE_IMAGE is the stage's
 # (clients/tidewell/cluster/stages/<stage>/images). REVISION is the forge
-# commit the image is built from, which booking-api reports at /version.
+# commit the image is built from, which booking-api reports at /version. The
+# invite-link signing it ships (T13) is the codebase's src/invites.js: ECDSA
+# P-256 through the global crypto, the same at every stage.
 #
 # Its dependencies are installed from the workbench's lock for the stage,
 # clients/tidewell/images/booking-api/locks/<stage>/package-lock.json, which

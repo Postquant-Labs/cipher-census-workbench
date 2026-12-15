@@ -25,7 +25,7 @@ index c2658d7d1b31848c3b71960543cb0368e56cd4c7..42fa3617d1dddec0855fb4b830173799
  node_modules/
 +*.pem
 diff --git a/README.md b/README.md
-index 4f360aa9cd22216a4dbb92908fba6c7393248aa2..c61c698cc484a436f22738a311d42c11ba425ef4 100644
+index 695028c58b7bc1dc1e50f9e580b881bab7ebaab9..2a96753695623370593c69c379c6682b366e06a9 100644
 --- a/README.md
 +++ b/README.md
 @@ -6,7 +6,8 @@ tokens the web app signs in with. It runs in the `booking` namespace, behind
@@ -38,7 +38,7 @@ index 4f360aa9cd22216a4dbb92908fba6c7393248aa2..c61c698cc484a436f22738a311d42c11
  ```
  
  Signing in goes through Tidewell's SSO, which passes the account on to
-@@ -18,6 +19,6 @@ Configuration is from the environment (`src/config.js`):
+@@ -23,6 +24,6 @@ Configuration is from the environment (`src/config.js`):
  | Variable | Default | |
  |---|---|---|
  | `PORT` | `8080` | |

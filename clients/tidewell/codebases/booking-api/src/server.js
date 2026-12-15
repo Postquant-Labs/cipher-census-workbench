@@ -4,6 +4,7 @@ const express = require('express');
 const config = require('./config');
 const bookings = require('./bookings');
 const tokens = require('./auth/tokens');
+const invites = require('./invites');
 const { requireSession } = require('./auth/middleware');
 const { version } = require('../package.json');
 
@@ -58,6 +59,34 @@ app.post('/bookings', requireSession, async (req, res) => {
     console.error(`notify-svc: ${err.message}`);
   }
   res.status(201).json(booking);
+});
+
+// A booking's calendar invite. Its link opens the booking without signing in
+// (GET /invites/:id), so it is signed (src/invites.js).
+app.get('/bookings/:id/invite.ics', requireSession, async (req, res) => {
+  const booking = bookings.get(req.params.id);
+  if (!booking || booking.accountId !== req.session.sub) {
+    return res.status(404).json({ error: 'no such booking' });
+  }
+  try {
+    return res.type('text/calendar').send(await invites.invite(booking));
+  } catch (err) {
+    return res.status(422).json({ error: `cannot make an invite: ${err.message}` });
+  }
+});
+
+app.get('/invites/:id', async (req, res) => {
+  const booking = bookings.get(req.params.id);
+  let valid = false;
+  try {
+    valid = Boolean(booking) && (await invites.verifyLink(booking, String(req.query.sig || '')));
+  } catch {
+    // A signature that does not decode is no signature: refused below.
+  }
+  if (!valid) {
+    return res.status(404).json({ error: 'no such invite' });
+  }
+  return res.json(booking);
 });
 
 app.listen(config.port, () => {

@@ -13,6 +13,11 @@ Signing in goes through Tidewell's SSO, which passes the account on to
 `POST /sessions`; booking-api answers with a session token (a JWT, RS256),
 which every other request carries as `Authorization: Bearer ...`.
 
+Each booking has a calendar invite, `GET /bookings/:id/invite.ics`. Its link
+opens the booking without signing in, so booking-api signs it, with a key it
+keeps in memory (`src/invites.js`), and `GET /invites/:id` refuses a link
+it did not sign.
+
 Configuration is from the environment (`src/config.js`):
 
 | Variable | Default | |
