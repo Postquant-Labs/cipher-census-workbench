@@ -68,6 +68,9 @@ services:
       # The unplanted codebases' pins, which their self-checks compare the
       # forge with.
       - ./clients/unplanted-codebases:/workbench/unplanted-codebases:ro
+      # The vendor's keystore installed on hv-app01 (H12), which its self-check
+      # lists with keytool; hv-app01's healthcheck proves its copy is this one.
+      - ./clients/harrow-vale/throwaway-keys/tallowquill:/workbench/vendor-keys/harrow-vale/tallowquill:ro
     depends_on:
       qf-web01:
         condition: service_healthy
@@ -177,8 +180,8 @@ services:
     volumes:
       - stages:/workbench/stages:ro # applied on every start
     healthcheck:
-      # Tomcat's HTTPS, sshd, and the system-wide known_hosts entry for hv-ftp01,
-      # readable by the grant's account (H10)
+      # Tomcat's HTTPS, sshd, the system-wide known_hosts entry for hv-ftp01
+      # (H10) and the vendor's keystore (H12), readable by the grant's account
       test: ["CMD", "/usr/local/bin/healthcheck"]
       interval: 2s
       timeout: 5s

@@ -32,7 +32,7 @@ grants:
   - repository: https://forge.larkspur.test/harrow-vale/node-oidc-provider.git # unplanted
     token_file: repo-token
     ca_file: workbench-ca.crt
-  - ssh: hv-app01 # H01, H02, H04, H10
+  - ssh: hv-app01 # H01, H02, H04, H10, H12
     user: larkspur
     identity_file: grants/grant-collector
     # clients/harrow-vale/throwaway-keys/hv-app01/ssh_host_rsa_key.pub

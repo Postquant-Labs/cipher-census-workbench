@@ -217,7 +217,7 @@ what the manifest says for that stage.
 | Client | Host | Names on the network | Planted problems |
 |---|---|---|---|
 | Quillfeather Florist | `qf-web01` (nginx, sshd) | `shop.quillfeather.test` | Q01, Q02, Q03 |
-| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10, H11 |
+| Harrow & Vale Logistics | `hv-app01` (Tomcat, sshd) | `dispatch.harrowvale.test` (Tomcat on 8443) | H01, H02, H03, H04, H10, H11, H12 |
 | Harrow & Vale Logistics | `hv-mail01` (Postfix with STARTTLS, sshd) | `mail.harrowvale.test` (SMTP on 25) | H01, H02, H05 |
 | Harrow & Vale Logistics | `hv-ftp01` (sshd, SFTP), in no grant | `ftp.harrowvale.test` | none: the discovered target of H10 |
 | Tidewell Scheduling | `<project>-tidewell-control-plane`, a kind node (Kubernetes 1.35, ingress-nginx, cert-manager) | `app.tidewell.test`, `pq.tidewell.test` (the ingress, on 443), `api.tidewell.test` (the API server, on 6443) | T03, T04, T05, T06, T09, T10; and the running booking-api and notify-svc (T01, T02, T11, T12, T13) |
@@ -234,6 +234,15 @@ entry, readable by the grant's account (`ssh-keygen -F hv-ftp01` run as
 `known_hosts` does not; the H10 self-check proves from the sweeper that
 `hv-ftp01` is reachable, serves that key, and is named in and reached by no
 grant.
+
+`hv-app01` also carries a vendor's agent, the Tallowquill print agent (a
+fictional vendor, `tallowquill.test`), installed in `/opt/tallowquill/` with
+the vendor's own keystore (H12). The agent is not started and listens on
+nothing, so only the collector, reading the world-readable keystore through
+the grant, sees it. `hv-app01`'s healthcheck proves the installed keystore is the
+committed one, read as `larkspur`; the H12 self-check runs `keytool -list -v`
+on the committed one, which the sweeper mounts read-only at
+`/workbench/vendor-keys/harrow-vale/tallowquill`.
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
@@ -393,6 +402,7 @@ clients/tidewell/images/<repo>/locks/<stage>/  a Node image's dependency lock at
 clients/tidewell/images/locks  checks (make lint) and refreshes those locks
 clients/<client>/throwaway-keys/  committed keys and certificates (ADR-0002)
 clients/<client>/throwaway-keys/grants/  the client's SSH grant keys, mounted in the sweeper
+clients/harrow-vale/throwaway-keys/tallowquill/  H12's vendor keystore, mounted in the sweeper for its self-check
 throwaway-keys/                the workbench's own: its CA, which the sweeper trusts, and the forge's certificate
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
 clients/tidewell/cluster/      Tidewell's kind cluster: its kind config, base/ objects and stages/

@@ -20,6 +20,7 @@ from the public key or certificate) stay stable across runs and stages
 | `hv-mail01/smtpd.key`, `hv-mail01/smtpd.crt` | RSA-2048 key and its self-signed certificate for `mail.harrowvale.test` (and `hv-mail01`), valid to 2036 | `hv-mail01` Postfix, for STARTTLS | none; RSA because TLS 1.2's DHE suites, through which H05 shows, all authenticate with RSA |
 | `hv-ftp01/ssh_host_ed25519_key` (+ `.pub`) | Ed25519 SSH host key, the host's only one, fingerprint `SHA256:HE8raoH7zn2D0zbz+q1K0eorj0r/6I/+7KBxziLjqLM` | `hv-ftp01` sshd; its public key is the entry in `hv-app01`'s `/etc/ssh/ssh_known_hosts` | none (H10's discovered target) |
 | `portal/client-auth.pfx` | PKCS#12, password `hv-portal-2019` (in the portal's `appsettings.json`), holding an RSA-2048 key and its self-signed client-auth certificate for `portal.harrowvale.test`, valid to 2036 | the `portal` codebase on the forge, as `certs/client-auth.pfx`, at `baseline` and `mid-migration` | H08 |
+| `tallowquill/print-agent.jks` | JKS keystore, password `tallowquill`, holding one entry, `print-agent`: an RSA-2048 key and its certificate for `hv-app01.agents.tallowquill.test`, issued by `Tallowquill Agent CA` (RSA-2048, self-signed, in the entry's chain), both valid to 2036. Tallowquill Labelware is a fictional vendor | `hv-app01`, at `/opt/tallowquill/print-agent/conf/print-agent.jks`; mounted read-only in the sweeper for the H12 self-check | H12 |
 | `grants/grant-collector` (+ `.pub`) | Ed25519 SSH key, forced command, no forwarding or PTY on `hv-app01` and `hv-mail01` | the sweeper, as `larkspur@hv-app01` and `larkspur@hv-mail01` | none (the access grant) |
 
 The keystore was generated once, with keytool from OpenJDK 21, by:
@@ -38,6 +39,40 @@ it, is
 The H04 self-check (`checks/harrow-vale/H04-rsa-2048-keystore-certificate.sh`)
 holds the same value: the sweeper is not given the keystore, so the check
 proves the certificate Tomcat serves is this one.
+
+The Tallowquill print agent's keystore stands in for one a vendor's installer
+ships: the vendor's CA, not the client, made its certificate. It was generated
+once, with OpenSSL 3.6 and keytool from OpenJDK 17, by:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 3650 -sha256 \
+  -subj "/CN=Tallowquill Agent CA/O=Tallowquill Labelware" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
+openssl req -newkey rsa:2048 -nodes -keyout agent.key -out agent.csr \
+  -subj "/CN=hv-app01.agents.tallowquill.test/O=Tallowquill Labelware"
+printf '%s\n' 'basicConstraints=critical,CA:FALSE' \
+  'keyUsage=critical,digitalSignature,keyEncipherment' \
+  'extendedKeyUsage=clientAuth,serverAuth' \
+  'subjectAltName=DNS:hv-app01.agents.tallowquill.test' > agent.ext
+openssl x509 -req -in agent.csr -CA ca.crt -CAkey ca.key -set_serial 0x1001 -days 3650 -sha256 \
+  -extfile agent.ext -out agent.crt
+openssl pkcs12 -export -inkey agent.key -in agent.crt -certfile ca.crt -name print-agent \
+  -passout pass:tallowquill -out agent.p12
+keytool -importkeystore -srckeystore agent.p12 -srcstoretype PKCS12 -srcstorepass tallowquill \
+  -destkeystore print-agent.jks -deststoretype JKS -deststorepass tallowquill -destkeypass tallowquill
+```
+
+(every other file was then discarded, the vendor CA's key with them: the
+client never had it). As `keytool -list -v -keystore tallowquill/print-agent.jks`
+prints them, the entry's certificate's SHA-256 fingerprint is
+`96:45:3C:20:3A:BA:EB:AB:5A:8A:6B:26:BA:D4:B2:79:8E:94:C6:41:33:16:13:41:71:85:5D:87:C2:E0:6F:D0`
+and the CA's is
+`9C:13:24:93:29:37:54:C9:59:B8:7D:2A:BA:98:78:F9:37:FE:9B:1B:3C:11:6A:3B:4A:E5:D6:88:8C:58:22:00`.
+The file's own SHA-256,
+`a1fa07ccfd58cbb62802bbe985e973d043f78e2e1d47af9c53c4596b325ae671`, is held
+by `hosts/hv-app01/healthcheck`, which proves `hv-app01`'s copy is this file;
+the H12 self-check (`checks/harrow-vale/H12-vendor-agent-keystore.sh`) holds
+all three: change them together.
 
 The SSH keys were generated once, with OpenSSH, by
 `ssh-keygen -t rsa -b 3072 -N '' -C '<host> host key (Harrow & Vale Logistics, throwaway)'`

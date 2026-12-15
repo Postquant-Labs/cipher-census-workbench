@@ -57,5 +57,16 @@ RUN sh /tmp/grant/add-grant-account /tmp/grant/authorized_keys && rm -r /tmp/gra
 # known_hosts of its own. The healthcheck requires both.
 COPY --chmod=644 clients/harrow-vale/hosts/hv-app01/ssh_known_hosts /etc/ssh/ssh_known_hosts
 
+# H12: a vendor's agent, the Tallowquill print agent (a fictional vendor), is
+# installed in the vendor's own directory with the vendor's own keystore: an
+# RSA-2048 key and a certificate made by the vendor's CA (the committed one).
+# The client neither made it nor can change it. Its installer left it
+# world-readable, as many do, so the grant's account (larkspur) can read it;
+# the healthcheck requires that. The agent is not started: it listens on
+# nothing, so only the collector sees the keystore. (The directories are made
+# first: COPY --chmod would give them the file's mode.)
+RUN install -d -m 755 /opt/tallowquill/print-agent/conf
+COPY --chmod=644 clients/harrow-vale/throwaway-keys/tallowquill/print-agent.jks /opt/tallowquill/print-agent/conf/
+
 COPY --chmod=755 clients/harrow-vale/hosts/hv-app01/stage-apply clients/harrow-vale/hosts/hv-app01/start clients/harrow-vale/hosts/hv-app01/healthcheck /usr/local/bin/
 CMD ["start"]

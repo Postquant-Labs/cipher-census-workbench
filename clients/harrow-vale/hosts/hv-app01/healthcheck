@@ -2,10 +2,14 @@
 # hv-app01 is healthy when Tomcat serves HTTPS on 8443 and sshd answers, and
 # its system-wide known_hosts (/etc/ssh/ssh_known_hosts) names hv-ftp01 with
 # hv-ftp01's committed host key, readable by larkspur, the account the SSH
-# access grants log in as, and root's known_hosts does not (H10). The sweeper
-# cannot read that file (its grant runs only the collector), so this is where
-# it is proved; checks/harrow-vale/H10-known-hosts-discovered-target.sh holds
-# the same fingerprint and proves hv-ftp01 serves that key.
+# access grants log in as, and root's known_hosts does not (H10); and the
+# Tallowquill print agent's keystore is the committed one, byte for byte,
+# readable by larkspur (H12). The sweeper cannot read these files (its grant
+# runs only the collector), so this is where they are proved;
+# checks/harrow-vale/H10-known-hosts-discovered-target.sh holds the same
+# fingerprint and proves hv-ftp01 serves that key, and
+# checks/harrow-vale/H12-vendor-agent-keystore.sh holds the same SHA-256 and
+# proves with keytool what the committed keystore holds.
 set -eu
 curl -kfsS -o /dev/null https://localhost:8443/
 sshd-healthy
@@ -18,3 +22,6 @@ entry=$(runuser -u larkspur -- ssh-keygen -F hv-ftp01 -f /etc/ssh/ssh_known_host
 for name in hv-ftp01 ftp.harrowvale.test; do
   if ssh-keygen -F "$name" -f /root/.ssh/known_hosts >/dev/null 2>&1; then exit 1; fi
 done
+# The vendor's keystore, read as larkspur, has the committed one's SHA-256.
+print_agent_jks_sha256=a1fa07ccfd58cbb62802bbe985e973d043f78e2e1d47af9c53c4596b325ae671
+[ "$(runuser -u larkspur -- sha256sum /opt/tallowquill/print-agent/conf/print-agent.jks | cut -d' ' -f1)" = "$print_agent_jks_sha256" ]
