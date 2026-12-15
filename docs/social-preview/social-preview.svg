@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- Social preview for the repository (issue #24). Render with
+       docs/social-preview/render; upload the PNG in the repository's
+       Settings > General > Social preview. Rows are from sweep 1
+       (docs/sweep-log.md), gaps included. -->
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1b2433" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0b1018" stop-opacity="1"/>
+      <stop offset="0.55" stop-color="#0b1018" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#0b1018" stop-opacity="0.2"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="640" fill="#0b1018"/>
+  <rect width="1280" height="640" fill="url(#grid)"/>
+  <rect width="1280" height="640" fill="url(#fade)"/>
+  <rect x="0" y="0" width="1280" height="6" fill="#5eead4"/>
+
+  <!-- Left: name and claim -->
+  <g font-family="Inter, sans-serif" fill="#e6edf6">
+    <text x="80" y="128" font-family="JetBrains Mono, monospace" font-size="22" fill="#5eead4" letter-spacing="1">POSTQUANT LABS</text>
+    <text x="80" y="208" font-size="64" font-weight="700" letter-spacing="-1.5">cipher-census</text>
+    <text x="80" y="282" font-size="64" font-weight="700" letter-spacing="-1.5" fill="#94a3b8">workbench</text>
+    <text x="80" y="358" font-size="27" fill="#cbd5e1">Real software, fictional clients,</text>
+    <text x="80" y="394" font-size="27" fill="#cbd5e1">planted cryptography problems.</text>
+    <text x="80" y="446" font-size="27" fill="#e6edf6" font-weight="600">Check every finding yourself,</text>
+    <text x="80" y="482" font-size="27" fill="#e6edf6" font-weight="600">gaps included.</text>
+  </g>
+
+  <!-- Right: a planted-problem manifest excerpt -->
+  <g font-family="JetBrains Mono, monospace">
+    <rect x="700" y="104" width="500" height="404" rx="14" fill="#111827" stroke="#243042" stroke-width="2"/>
+    <text x="728" y="146" font-size="17" fill="#64748b">MANIFEST · sweep 1</text>
+    <text x="1172" y="146" font-size="17" fill="#64748b" text-anchor="end">detected</text>
+    <line x1="728" y1="164" x2="1172" y2="164" stroke="#243042" stroke-width="2"/>
+
+    <g font-size="20">
+      <text x="728" y="210" fill="#94a3b8">H01</text>
+      <text x="790" y="210" fill="#e6edf6">sshd kex: classical only</text>
+      <text x="1172" y="210" fill="#5eead4" text-anchor="end">yes</text>
+
+      <text x="728" y="262" fill="#94a3b8">H05</text>
+      <text x="790" y="262" fill="#e6edf6">Postfix DH-1024 params</text>
+      <text x="1172" y="262" fill="#5eead4" text-anchor="end">yes</text>
+
+      <text x="728" y="314" fill="#94a3b8">Q03</text>
+      <text x="790" y="314" fill="#e6edf6">RSA-2048 site cert</text>
+      <text x="1172" y="314" fill="#5eead4" text-anchor="end">yes</text>
+
+      <text x="728" y="366" fill="#94a3b8">T01</text>
+      <text x="790" y="366" fill="#e6edf6">RS256 key in a Secret</text>
+      <text x="1172" y="366" fill="#fb923c" text-anchor="end">no #40</text>
+
+      <text x="728" y="418" fill="#94a3b8">T11</text>
+      <text x="790" y="418" fill="#e6edf6">runtime lacks ML-KEM</text>
+      <text x="1172" y="418" fill="#fb923c" text-anchor="end">no #39</text>
+    </g>
+
+    <line x1="728" y1="446" x2="1172" y2="446" stroke="#243042" stroke-width="2"/>
+    <text x="728" y="482" font-size="17" fill="#64748b">proved with openssl · ssh · keytool</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="80" y="572" font-family="JetBrains Mono, monospace" font-size="20" fill="#64748b">github.com/Postquant-Labs/cipher-census-workbench</text>
+  <text x="1200" y="572" font-family="JetBrains Mono, monospace" font-size="20" fill="#64748b" text-anchor="end">post-quantum · CBOM · TLS · SSH · PKI</text>
+</svg>

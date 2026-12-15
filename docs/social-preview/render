@@ -1,0 +1,10 @@
+#!/bin/sh
+# Render social-preview.svg to the 1280x640 PNG GitHub's social preview takes.
+# Needs only Docker: librsvg and the two fonts come from Alpine's packages.
+set -eu
+cd "$(dirname "$0")"
+docker run --rm -v "$PWD:/w" -w /w alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f sh -euc '
+  apk add --no-cache -q rsvg-convert font-inter font-jetbrains-mono fontconfig >/dev/null
+  fc-cache -f >/dev/null
+  rsvg-convert -w 1280 -h 640 -o social-preview.png social-preview.svg
+'
