@@ -1,5 +1,75 @@
 # cipher-census workbench
 
+Fictional clients' real, running systems and codebases, with planted
+problems, which the licensed cipher-census product is swept against in
+public. It exists so that anyone can check the product's findings against
+the public planted-problem manifests and the self-checks, without trusting
+the vendor.
+
+## Score
+
+From the latest sweep in the [sweep log](docs/sweep-log.md), which is the
+record; this section is brought into step with it whenever a sweep is added.
+That is sweep 1, with census 0.1.0, on workbench commit
+[`76d4e2d`](https://github.com/Postquant-Labs/cipher-census-workbench/commit/76d4e2d66cd9abcdeb3aedc4edf1d9d7bccc14bc).
+Each figure counts the planted problems the sweep detected out of those the
+client's manifest says are present at that stage (Quillfeather has a single
+stage):
+
+| Client | `baseline` | `mid-migration` | `migrated` |
+|---|---|---|---|
+| Quillfeather Florist | 5/5 | — | — |
+| Harrow & Vale Logistics | 10/10 | 7/7 | 5/5 |
+| Tidewell Scheduling | 9/11 | 6/8 | 5/6 |
+
+Added up, a planted problem counted once at each stage it is present in,
+that is 47 of 52 (5 + 22 + 20 out of 5 + 22 + 25). The 5 misses are two
+product gaps in Tidewell: T01 at every stage and T11 at `baseline` and
+`mid-migration`. Open product gaps:
+[`label:product-gap is:open`](https://github.com/Postquant-Labs/cipher-census-workbench/issues?q=is%3Aissue%20is%3Aopen%20label%3Aproduct-gap).
+
+Not yet swept: 8 planted problems were added after sweep 1 (H11, H12, H13,
+Q06, Q07, Q08, T12 and T13), and are `unknown` in their manifests until a
+published sweep includes them. The score above does not cover them.
+
+## Quickstart
+
+You need Docker with the compose plugin, and network access the first time
+(see "Running it" for what is downloaded, and what is not installed).
+
+```sh
+make up && make check
+```
+
+How long it takes, measured on 2026-12-15 with `time`, each run starting
+with no workbench up for its project and an empty `.tools/` (so kind, the
+two cluster manifests and the two unplanted codebases were downloaded), and
+ending with every self-check passing (45 passed, 0 failed):
+
+| Run | Docker's image and build cache | `make up && make check` |
+|---|---|---|
+| 1 | Warm: base images already pulled, and every build step cached | 2 min 40 s |
+| 2 | Base images already pulled, but the hosts', forge's and sweeper's images built without the build cache (`docker compose build --no-cache` first, timed with the rest); Tidewell's two service images still from the cache | 5 min 55 s |
+
+Machine: Apple M3 Max (arm64, 14 cores, 36 GB RAM), macOS, Docker Desktop
+with Docker Engine 29.10.1 and Compose v5.8.1, its VM given 14 CPUs and
+12 GB. Another copy of the workbench was running alongside, under its own
+project name. Network speed was not measured. Neither run is a clean
+machine, where every base image is pulled, kind's node image among them, and
+every image built from nothing; expect that to take longer.
+
+`make check` passing (recorded with asciinema 2.4.0 from
+[`make-check.cast`](docs/recordings/make-check.cast), and rendered with
+svg-term-cli 2.1.1; `PROJECT` was set in the environment, so the command
+shows as typed, and pauses longer than a second are cut to one):
+
+![make check: every self-check runs from the sweeper, ending with 45 passed, 0 failed](docs/recordings/make-check.svg)
+
+To sweep a real system with the product as a founding partner, see the
+[founding-partner discussion](https://github.com/Postquant-Labs/cipher-census-workbench/discussions/50).
+
+## What this is
+
 Real, running software and real codebases belonging to fictional clients, with
 planted problems, against which the licensed cipher-census product is
 demonstrated in public. The fictional service provider, Larkspur Managed IT,
