@@ -45,6 +45,20 @@ body:
       placeholder: "`openssl s_client -connect search.example.test:9200 </dev/null | openssl x509 -noout -text` shows `Signature Algorithm: sha1WithRSAEncryption`."
     validations:
       required: true
+  - type: dropdown
+    id: asked-by
+    attributes:
+      label: Has anyone asked you to look for this?
+      description: Optional. It helps decide what to plant first. Don't name who asked.
+      options:
+        - A client
+        - An exec or my leadership
+        - An auditor or assessor
+        - A customer's security questionnaire
+        - No one yet
+        - Prefer not to say
+    validations:
+      required: false
   - type: checkboxes
     id: nothing-real
     attributes:
