@@ -1,15 +1,14 @@
 # cipher-census workbench
 
 The workbench is a public test environment for post-quantum cryptography
-inventory. Larkspur
-Managed IT, a fictional service provider, runs real systems and codebases for
-three fictional clients, with planted problems in them: RSA SSH host keys,
-TLS 1.0 and 1.1, RSA keys in Java keystores and in a Kubernetes Secret, and
-more. Every planted problem has a self-check you run with ordinary tools such
-as `openssl`, `ssh-keyscan`, `keytool` and `kubectl`, so you can check a
-scanner's findings without trusting the vendor. The licensed cipher-census
-product is swept against it in public, and every published sweep's score is
-below, product gaps included.
+inventory. Larkspur Managed IT, a fictional service provider, runs real
+systems and codebases for three fictional clients, with planted problems in
+them: RSA SSH host keys, TLS 1.0 and 1.1, RSA keys in Java keystores and in a
+Kubernetes Secret, and more. Every planted problem has a self-check you run
+with ordinary tools such as `openssl`, `ssh-keyscan`, `keytool` and
+`kubectl`, so you can check a scanner's findings without trusting the vendor.
+The licensed cipher-census product is swept against it in public, and every
+published sweep is in the sweep log, product gaps included.
 
 - [Suggest a planted problem](https://github.com/Postquant-Labs/cipher-census-workbench/issues/new?template=planted-problem.yml)
 - [Sweep a real system as a founding partner](https://github.com/Postquant-Labs/cipher-census-workbench/discussions/50)
