@@ -63,12 +63,11 @@ passed, 0 failed):
 
 Network speed was not measured for either.
 
-`make check` passing (recorded with asciinema 2.4.0 from
-[`make-check.cast`](docs/recordings/make-check.cast), and rendered with
-svg-term-cli 2.1.1; the script it recorded printed the `$ make check` line
-and then ran `make check`, with `PROJECT` set in the environment to keep it
-apart from another copy, which is the project name in the line that
-follows; pauses longer than a second are cut to one):
+`make check` passing on machine A, after its `make up` (recorded with
+asciinema 2.4.0 from [`make-check.cast`](docs/recordings/make-check.cast),
+and rendered with svg-term-cli 2.1.1; the script it recorded printed the
+`$ make check` line and then ran `make check`; pauses longer than a second
+are cut to one):
 
 ![make check: every self-check runs from the sweeper, ending with 45 passed, 0 failed](docs/recordings/make-check.svg)
 
