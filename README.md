@@ -1,12 +1,23 @@
 # cipher-census workbench
 
-Fictional clients' real, running systems and codebases, with planted
-problems, against which the licensed cipher-census product is demonstrated in
-public. It exists so that anyone can check the product's findings against
-the public planted-problem manifests and the self-checks, without trusting
-the vendor.
+The workbench is a public test environment for post-quantum cryptography
+inventory. Larkspur Managed IT, a fictional service provider, runs real
+systems and codebases for three fictional clients, with planted problems in
+them: RSA SSH host keys, TLS 1.0 and 1.1, RSA keys in Java keystores and in a
+Kubernetes Secret, and more. Every planted problem has a self-check you run
+with ordinary tools such as `openssl`, `ssh-keyscan`, `keytool` and
+`kubectl`, so you can check a scanner's findings without trusting the vendor.
+The licensed cipher-census product is swept against it in public, and every
+published sweep is in the sweep log, product gaps included.
+
+- [Suggest a planted problem](https://github.com/Postquant-Labs/cipher-census-workbench/issues/new?template=planted-problem.yml)
+- [Sweep a real system as a founding partner](https://github.com/Postquant-Labs/cipher-census-workbench/discussions/50)
 
 ## Score
+
+**24 of 26** planted problems detected at `baseline`, across the three
+fictional clients, in sweep 1: Quillfeather 5/5, Harrow & Vale 10/10,
+Tidewell 9/11.
 
 From the latest sweep in the [sweep log](docs/sweep-log.md), which is the
 record; this section is brought into step with it whenever a sweep is added.
@@ -32,55 +43,33 @@ Not yet swept: 8 planted problems were added after sweep 1 (H11, H12, H13,
 Q06, Q07, Q08, T12 and T13), and are `unknown` in their manifests until a
 published sweep includes them. The score above does not cover them.
 
+## What the product gives a licensee
+
+Run offline, on the licensee's own network, against the licensee's own
+systems and codebases:
+
+- the findings, each with where it is
+- a CBOM (cryptography bill of materials)
+- fix guidance for each finding, and a migration roadmap
+- progress across sweeps
+
 ## Quickstart
 
-Docker with the compose plugin is all you need; "Running it" says what is
-downloaded the first time, and what is not installed.
+With Docker and the compose plugin:
 
 ```sh
 make up && make check
 ```
 
-How long it takes, measured on 2026-12-15 with the shell's clock, each run
-starting from a fresh checkout with no workbench up for its project and an
-empty `.tools/` (so kind, the two cluster manifests and the two unplanted
-codebases were downloaded), and ending with every self-check passing (45
-passed, 0 failed):
-
-| Run | Machine | Docker's image and build cache | `make up && make check` |
-|---|---|---|---|
-| 1 | A | Empty: no images, containers, volumes or build cache, so every base image (kind's node image among them) was pulled and every image built from nothing | 11 min 43 s |
-| 2 | B | Warm: base images already pulled, and every build step cached | 2 min 40 s |
-| 3 | B | Base images already pulled, but the hosts', forge's and sweeper's images built without the build cache (`docker compose build --no-cache` first, timed with the rest); Tidewell's two service images still from the cache | 5 min 55 s |
-
-- Machine A: a clean machine. Ubuntu 26.04.1 (x86_64), two Intel Xeon
-  E5645 at 2.40 GHz (24 threads, from 2010), 121 GB RAM, Docker Engine
-  29.10.2 and Compose v5.8.1. Nothing else ran in Docker.
-- Machine B: Apple M3 Max (arm64, 14 cores, 36 GB RAM), macOS, Docker
-  Desktop with Docker Engine 29.10.1 and Compose v5.8.1, its VM given 14
-  CPUs and 12 GB. Another copy of the workbench was running alongside,
-  under its own project name.
-
-Network speed was not measured for either.
-
-`make check` passing on machine A, after its `make up` (recorded with
-asciinema 2.4.0 from [`make-check.cast`](docs/recordings/make-check.cast),
-and rendered with svg-term-cli 2.1.1; the script it recorded printed the
-`$ make check` line and then ran `make check`; pauses longer than a second
-are cut to one):
+About 12 minutes on a clean machine, under 3 with a warm cache on a faster one
+("Running it" has the timings, and says what is downloaded the first time).
 
 ![make check: every self-check runs from the sweeper, ending with 45 passed, 0 failed](docs/recordings/make-check.svg)
 
-To sweep a real system with the product as a founding partner, see the
-[founding-partner discussion](https://github.com/Postquant-Labs/cipher-census-workbench/discussions/50).
-
 ## What this is
 
-Real, running software and real codebases belonging to fictional clients, with
-planted problems, against which the licensed cipher-census product is
-demonstrated in public. The fictional service provider, Larkspur Managed IT,
-runs the clients' systems and operates the product from the **sweeper**, a
-container on the workbench's network.
+Larkspur Managed IT operates the product from the **sweeper**, a container on
+the workbench's network.
 
 The product itself is licensed separately and is **not** in this repository.
 Only `make sweep` runs it, with a `census` a licensee built (see "Sweeping
@@ -145,6 +134,36 @@ openssl s_client -connect shop.quillfeather.test:443 -tls1 -cipher 'DEFAULT:@SEC
 
 OpenSSL 3 refuses TLS 1.0 and 1.1 above security level 0, so both the hosts
 that plant legacy protocols and the sweeper's client use `@SECLEVEL=0`.
+
+### How long it takes
+
+`make up && make check`, measured on 2026-12-15 with the shell's clock, each
+run starting from a fresh checkout with no workbench up for its project and an
+empty `.tools/` (so kind, the two cluster manifests and the two unplanted
+codebases were downloaded), and ending with every self-check passing (45
+passed, 0 failed):
+
+| Run | Machine | Docker's image and build cache | `make up && make check` |
+|---|---|---|---|
+| 1 | A | Empty: no images, containers, volumes or build cache, so every base image (kind's node image among them) was pulled and every image built from nothing | 11 min 43 s |
+| 2 | B | Warm: base images already pulled, and every build step cached | 2 min 40 s |
+| 3 | B | Base images already pulled, but the hosts', forge's and sweeper's images built without the build cache (`docker compose build --no-cache` first, timed with the rest); Tidewell's two service images still from the cache | 5 min 55 s |
+
+- Machine A: a clean machine. Ubuntu 26.04.1 (x86_64), two Intel Xeon
+  E5645 at 2.40 GHz (24 threads, from 2010), 121 GB RAM, Docker Engine
+  29.10.2 and Compose v5.8.1. Nothing else ran in Docker.
+- Machine B: Apple M3 Max (arm64, 14 cores, 36 GB RAM), macOS, Docker
+  Desktop with Docker Engine 29.10.1 and Compose v5.8.1, its VM given 14
+  CPUs and 12 GB. Another copy of the workbench was running alongside,
+  under its own project name.
+
+Network speed was not measured for either.
+
+The Quickstart's recording is `make check` passing on machine A, after its
+`make up` (recorded with asciinema 2.4.0 from
+[`make-check.cast`](docs/recordings/make-check.cast), and rendered with
+svg-term-cli 2.1.1; the script it recorded printed the `$ make check` line
+and then ran `make check`; pauses longer than a second are cut to one).
 
 ### The real collector behind the SSH grants
 
