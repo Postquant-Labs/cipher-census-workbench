@@ -33,6 +33,7 @@ These are fetched by a script, pinned to a commit SHA (`clients/unplanted-codeba
 
 - **dexidp/dex** (Go, Apache-2.0), `tidewell/dex` on the forge, owned by Tidewell Scheduling as the SSO in front of its cluster: a real identity service with RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, and go-jose in `go.mod`.
 - **panva/node-oidc-provider** (Node, MIT), `harrow-vale/node-oidc-provider` on the forge, owned by Harrow & Vale Logistics as the login for its customer portal: RS*, ES256, EdDSA and ECDH-ES. Its ML-DSA code is a post-quantum negative control.
+- **jpadilla/pyjwt** (Python, MIT), `quillfeather/pyjwt` on the forge, owned by Quillfeather Florist as its shop's JWT library: RS*, PS*, ES* (ES256K among them), EdDSA and HMAC through the cryptography package, imported inside a guard, and RSA, EC and Ed25519 test key files.
 
 ## Running it
 

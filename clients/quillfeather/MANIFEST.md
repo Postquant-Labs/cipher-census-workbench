@@ -7,9 +7,13 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 **Access grants**
 - `grant-overprivileged`: an SSH key with no forced command, as a busy client would hand over. The product must **refuse** it and print the minimal `authorized_keys` line to use instead.
 - `grant-minimal`: the corrected, forced-command key, installed with the line the product prints for client `Quillfeather Florist` (workbench ADR-0006). The sweep then runs.
-- A repository token for the `quillfeather` organization on the workbench forge, read-only: it clones the `shop` codebase and is refused a push.
+- A repository token for the `quillfeather` organization on the workbench forge, read-only: it clones the `shop` codebase and `pyjwt` (an unplanted codebase) and is refused a push.
 
 **Stages:** `baseline` only. Every planted problem is present at every sweep. Asking to stage Quillfeather to `baseline` changes nothing, and any other stage is refused.
+
+## Unplanted codebase
+
+The JWT library Quillfeather's shop relies on is [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt) (Python, MIT), on the forge as `quillfeather/pyjwt`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (the RS*, PS*, ES* (ES256K among them) and EdDSA JWT algorithms and HMAC, through the cryptography package imported inside a `try/except ModuleNotFoundError` guard; RSA, EC and Ed25519 test key files), and are not listed here. It is swept through the same repository token, and does not change, as Quillfeather has one stage.
 
 ## Planted problems
 

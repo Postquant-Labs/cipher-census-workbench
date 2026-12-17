@@ -362,6 +362,7 @@ healthcheck is what ties the endpoint to the unvalidated build.
 | Tidewell Scheduling | `tidewell/notify-svc` (Go), staged | T02, T08, T12 |
 | Tidewell Scheduling | `tidewell/dex` (Go), [dexidp/dex](https://github.com/dexidp/dex), unplanted | none: real findings |
 | Harrow & Vale Logistics | `harrow-vale/node-oidc-provider` (Node), [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider), unplanted | none: real findings |
+| Quillfeather Florist | `quillfeather/pyjwt` (Python), [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt), unplanted | none: real findings |
 
 The forge, `forge` (Forgejo) at `https://forge.larkspur.test`, is the service
 provider's, and holds every client's codebases. It serves HTTPS only, with a
@@ -605,15 +606,20 @@ them. Each is pinned to a commit in `clients/unplanted-codebases`, the only
 place the pins are kept, and nothing of it is committed to this repository.
 Each is included only under its license and after its maintainers have been
 given notice, and is removed if they object (dex's and node-oidc-provider's,
-added before that rule, are owed notice). Its algorithms are published
-as ordinary findings; anything in it that looks like a real vulnerability is
-reported privately to the project, and the sweep log says only that a finding
-was withheld, until it is fixed or 90 days pass (ADR-0008):
+added before that rule, are owed notice, and so, for now, is PyJWT's). Its
+algorithms are published as ordinary findings; anything in it that looks like
+a real vulnerability is reported privately to the project, and the sweep log
+says only that a finding was withheld, until it is fixed or 90 days pass
+(ADR-0008). The Notice column is the date each project's maintainers were
+given notice, linked to the notice, as recorded in the comments on
+[#46](https://github.com/Postquant-Labs/cipher-census-workbench/issues/46),
+or "owed" until then:
 
-| Client | On the forge | Upstream | License |
-|---|---|---|---|
-| Tidewell Scheduling (its SSO) | `tidewell/dex` | [dexidp/dex](https://github.com/dexidp/dex) | Apache-2.0 |
-| Harrow & Vale Logistics (its customer portal's login) | `harrow-vale/node-oidc-provider` | [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider) | MIT |
+| Client | On the forge | Upstream | License | Notice |
+|---|---|---|---|---|
+| Tidewell Scheduling (its SSO) | `tidewell/dex` | [dexidp/dex](https://github.com/dexidp/dex) | Apache-2.0 | owed |
+| Harrow & Vale Logistics (its customer portal's login) | `harrow-vale/node-oidc-provider` | [panva/node-oidc-provider](https://github.com/panva/node-oidc-provider) | MIT | owed |
+| Quillfeather Florist (its shop's JWT library) | `quillfeather/pyjwt` | [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt) | MIT | owed |
 
 - `scripts/fetch unplanted` (run by `make up`, `make seed` and `make lint`)
   clones each, with its history up to the pin and nothing else, into a bare
@@ -649,7 +655,8 @@ To add one (ADR-0008):
    `prove_unplanted_codebase <client> <repo>` (teach it the project's license
    if it is neither Apache-2.0 nor MIT), add `<repo>` to the client's
    `grant-repo-token.sh`, credit the project below with its license and a link
-   to the notice, and mention it in the client's manifest.
+   to the notice, add its notice date to the table above, and mention it in
+   the client's manifest.
 
 If its maintainers object, remove all of that; sweep-log rows that mention it
 stay.
@@ -852,13 +859,16 @@ product is licensed separately and is not included.
 
 The unplanted codebases are other people's work, used unmodified and under
 their own licenses. Each project's maintainers are given notice, which its
-credit links, and may have it removed (ADR-0008); dex's and
-node-oidc-provider's are owed notice, and their credits will link it once
-given. They are not vendored: nothing of them is in this
-repository, which only names the commit to fetch.
+credit links, and may have it removed (ADR-0008); dex's,
+node-oidc-provider's and PyJWT's are owed notice
+([#46](https://github.com/Postquant-Labs/cipher-census-workbench/issues/46)),
+and their credits will link it once given. They are not vendored: nothing of
+them is in this repository, which only names the commit to fetch.
 
 - [dex](https://github.com/dexidp/dex), by the Dex authors, Apache License 2.0
   ([`LICENSE`](https://github.com/dexidp/dex/blob/5bd1b03ab2efb3ec20607df2b0541d7344ec86fe/LICENSE)).
 - [node-oidc-provider](https://github.com/panva/node-oidc-provider), by Filip
   Skokan, MIT License
   ([`LICENSE.md`](https://github.com/panva/node-oidc-provider/blob/48924b4be24cc0b9abb2ee2a6f8fde0167b9335b/LICENSE.md)).
+- [PyJWT](https://github.com/jpadilla/pyjwt), by José Padilla, MIT License
+  ([`LICENSE`](https://github.com/jpadilla/pyjwt/blob/7d5ef55e42ce42221f58dc49943e92ccad1fa66a/LICENSE)).

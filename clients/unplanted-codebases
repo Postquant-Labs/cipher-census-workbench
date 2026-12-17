@@ -8,3 +8,4 @@
 # client      repo                upstream                                         sha                                       license
 tidewell      dex                 https://github.com/dexidp/dex.git                5bd1b03ab2efb3ec20607df2b0541d7344ec86fe  Apache-2.0
 harrow-vale   node-oidc-provider  https://github.com/panva/node-oidc-provider.git  48924b4be24cc0b9abb2ee2a6f8fde0167b9335b  MIT
+quillfeather  pyjwt               https://github.com/jpadilla/pyjwt.git            7d5ef55e42ce42221f58dc49943e92ccad1fa66a  MIT
