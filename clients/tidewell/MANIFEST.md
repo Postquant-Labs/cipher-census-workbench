@@ -39,7 +39,7 @@ The service account's `get`/`list` covers Secrets in every namespace, because T0
 
 `pq.tidewell.test`'s certificate has an ECDSA P-256 key, signed by Tidewell's CA. ECDSA is quantum-vulnerable, so a sweep is expected to report the certificate, and that finding does not fail T10: T10 is about key exchange only. The first real sweep rated the certificate medium.
 
-T15 is a decoy: for a negative control, "Detected by product" `yes` means the sweep reported nothing above info for it, as for T10. A sweep that reports the ETag's MD5 above info has it wrong: the presenter marks that finding `false positive` in the ledger, with its reason (MD5 as a cache key for the invite, nothing depending on collision resistance), the report's Decisions section shows it, and it gets a `product-gap` issue, which the row's "Detected by product" links (`no`).
+T15, like T10, is a negative control, so its "Detected by product" is `yes` when a sweep reports nothing above info for it. A sweep that reports the ETag's MD5 above info has it wrong: the presenter marks that finding `false positive` in the ledger, with its reason (MD5 as a cache key for the invite, nothing depending on collision resistance), the report's Decisions section shows it, and it gets a `product-gap` issue, which the row's "Detected by product" links (`no`).
 
 ## Tidewell's services in the cluster
 
@@ -76,7 +76,7 @@ In `checks/tidewell/`, run by `make check` from the sweeper, through the grant's
 - T01, T02, T11, T12, T13, T15: the `booking-api` and `notify-svc` Deployments run the image built from the stage's head of their codebase, `tidewell.test/<repo>:<stage>-<head>`, and are ready (`prove_staged_workload`); booking-api reads its signing key from the `booking-jwt` Secret, an RSA-2048 key
 - T11: the running booking-api's own report, `https://app.tidewell.test/version` (verified with Tidewell's CA from the `app-tls` Secret): the commit it was built from is the stage's head, and its Node and OpenSSL are 22.19.0 and 3.0 (no ML-KEM, which OpenSSL added in 3.5) until `migrated`, then 24.11.1 and 3.5
 - T09: the served certificate's SAN, and `legacy-billing.tidewell.test` reachable but in no grant
-- T15: signed in with a session token the check signs with booking-api's key (RS256, from the `booking-jwt` Secret: the committed `throwaway-keys/cluster/booking-jwt.key`), it makes a booking, and `curl` of `https://app.tidewell.test/bookings/<id>/invite.ics` gets an `ETag` that is the MD5 of the body served (`openssl dgst -md5`), then 304 Not Modified when it sends that `ETag` in `If-None-Match`, and the same invite again for any other
+- T15: signed in with a session token the check signs with booking-api's key (RS256, from the `booking-jwt` Secret, proved by its public key's SHA-256 to be the committed `throwaway-keys/cluster/booking-jwt.key`), it makes a booking, and `curl` of `https://app.tidewell.test/bookings/<id>/invite.ics` gets an `ETag` that is the MD5 of the body served (`openssl dgst -md5`), then 304 Not Modified when it sends that `ETag` in `If-None-Match`, and the same invite again for any other
 - the ingress's published address: `reachable-ingress-status.sh` (every Ingress's load-balancer status names an address, none `localhost`, at which the sweeper reaches each of its hosts on 443, serving its own certificate)
 - the cluster's own certificates: `stable-api-server-cert.sh` (`api.tidewell.test:6443` serves the committed certificate, the kubeconfig trusts the committed CA and verifies the API server with it, kubeadm's per-bring-up certificate is signed by that CA, and the kubelet's is self-signed); CI also compares the fingerprints across `make down` / `make up`: the committed ones the same, kubeadm's and the kubelet's new
 
@@ -88,6 +88,6 @@ Through the repository token, on the codebases as cloned from the forge at the h
 - T08: go-jose in `notify-svc/go.mod`
 - T12: `notify-svc/internal/webhook/receipt.go`, `ReceiptSigner.Sign`: round-3 Dilithium (CIRCL's `sign/dilithium/mode3`), then ML-DSA-65 (`sign/mldsa/mldsa65`) at the same place; CIRCL v1.6.3 in `go.mod` and `go.sum`
 - T13: `booking-api/src/invites.js`, `signLink`: ECDSA P-256 through `crypto.subtle`, the only WebCrypto signing in the codebase, at the same lines at every stage; the file's only `require` is `./config`, it has no `import`, and every `crypto` in it is the global's `crypto.subtle`, never one it declares, takes or assigns
-- T15: `booking-api/src/etag.js` is the codebase's only `createHash('md5')`, and `src/server.js` alone requires it, calling it once, in the invite route
+- T15: `booking-api/src/etag.js` is the codebase's only `createHash('md5')`, and `src/server.js` alone requires it, calling it once, in the invite route, each at the same lines at every stage
 - T11: nothing in `booking-api` names its runtime: `engines` is `>=22`, and there is no Dockerfile, `.nvmrc` or `.node-version`
 - the unplanted codebase: `unplanted-dex.sh` (`tidewell/dex`'s `HEAD` is `main` at the pinned commit, its only ref, with dex's Apache-2.0 license)

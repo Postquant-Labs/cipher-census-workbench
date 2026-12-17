@@ -40,7 +40,7 @@ async function verifyLink(booking, sig) {
 // gets the same invite, with the same link, until booking-api restarts.
 const invites = new Map();
 
-// invite: booking's calendar invite (iCalendar), with its signed link.
+// invite: booking's calendar invite, made by render the first time.
 function invite(booking) {
   if (!invites.has(booking.id)) {
     const made = render(booking);
@@ -51,6 +51,7 @@ function invite(booking) {
   return invites.get(booking.id);
 }
 
+// render: booking's calendar invite (iCalendar), with its signed link.
 async function render(booking) {
   const at = (t) => new Date(t).toISOString().replace(/[-:]|\.\d{3}/g, '');
   return [
