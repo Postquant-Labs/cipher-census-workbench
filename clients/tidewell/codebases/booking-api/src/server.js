@@ -5,6 +5,7 @@ const config = require('./config');
 const bookings = require('./bookings');
 const tokens = require('./auth/tokens');
 const invites = require('./invites');
+const { etag, matches } = require('./etag');
 const { requireSession } = require('./auth/middleware');
 const { version } = require('../package.json');
 
@@ -62,17 +63,25 @@ app.post('/bookings', requireSession, async (req, res) => {
 });
 
 // A booking's calendar invite. Its link opens the booking without signing in
-// (GET /invites/:id), so it is signed (src/invites.js).
+// (GET /invites/:id), so it is signed (src/invites.js). Calendar apps poll
+// it, so it carries an ETag, and an app that has it already gets 304.
 app.get('/bookings/:id/invite.ics', requireSession, async (req, res) => {
   const booking = bookings.get(req.params.id);
   if (!booking || booking.accountId !== req.session.sub) {
     return res.status(404).json({ error: 'no such booking' });
   }
+  let ics;
   try {
-    return res.type('text/calendar').send(await invites.invite(booking));
+    ics = await invites.invite(booking);
   } catch (err) {
     return res.status(422).json({ error: `cannot make an invite: ${err.message}` });
   }
+  const tag = etag(ics);
+  res.set('ETag', tag);
+  if (matches(req.get('if-none-match'), tag)) {
+    return res.status(304).end();
+  }
+  return res.type('text/calendar').send(ics);
 });
 
 app.get('/invites/:id', async (req, res) => {
