@@ -4,8 +4,11 @@
 # 1. Self-test: a committed throwaway key copied outside a throwaway-keys/
 #    directory must fail the scan, and the same key inside one must pass. This
 #    proves the allowlist is no wider than ADR-0002 allows.
-# 2. Scan the working tree.
-# 3. Scan git history, when .git is a directory (a normal clone, as in CI; a
+# 2. Refuse a key or keystore file outside throwaway-keys/, anything tracked
+#    under census-out/, and a committed report that is not a public excerpt
+#    (with its own self-test; ADR-0003).
+# 3. Scan the working tree.
+# 4. Scan git history, when .git is a directory (a normal clone, as in CI; a
 #    git worktree's .git is a file pointing elsewhere and cannot be mounted).
 set -euo pipefail
 
@@ -90,6 +93,100 @@ if [ -n "$tracked" ]; then
   exit 1
 fi
 echo "ok: nothing under census-out/ is tracked"
+
+echo "== published reports: public excerpts only"
+# A full report holds the paid guidance (ADR-0003), and a published report is
+# permanent, so every committed report must be the product's public excerpt.
+# A report is recognised by the header the product writes into every report,
+# not by its path or name: a full report renamed or moved is still refused.
+# Every tracked text file is read, whatever its extension. Progress reports
+# have another header (and no excerpt mode), so they pass.
+#
+# The patterns never match their own source line ([<] in the HTML one), so
+# this script is not taken for a report.
+md_header='^# Cryptographic inventory assessment: '
+html_header='class="doc-kind">Cryptographic inventory assessment[<]'
+# The excerpt markers the product writes: Markdown's on a line of its own,
+# HTML's in <head>.
+md_marker='<!-- census-excerpt: public excerpt -->'
+html_marker='<meta name="census-excerpt" content="public excerpt">'
+
+# unmarked_reports REPO: print, sorted, each file tracked in REPO that is a
+# report without its format's excerpt marker.
+unmarked_reports() {
+  local f
+  {
+    while IFS= read -r -d '' f; do
+      grep -qxF "$md_marker" "$1/$f" || echo "$f"
+    done < <(git -C "$1" grep -z -I -l -E -e "$md_header" || true)
+    while IFS= read -r -d '' f; do
+      sed '/<\/head>/q' "$1/$f" | grep -qF "$html_marker" || echo "$f"
+    done < <(git -C "$1" grep -z -I -l -E -e "$html_header" || true)
+  } | sort -u
+}
+
+echo "-- self-test: a report is refused without the excerpt marker, wherever it is"
+repo=$tmp/reports
+mkdir -p "$repo/reports/sweep-1/example/baseline" "$repo/elsewhere"
+git -C "$repo" init -q
+here=$repo/reports/sweep-1/example/baseline
+# The fixtures are written here, not committed: a committed full report, even a
+# made-up one, would fail this very check. The headers are those the product
+# writes into every report (and progress report) it renders.
+md_report() {
+  printf '%s %s: Example Client\n\n- Prepared for: Example Client\n' '#' 'Cryptographic inventory assessment'
+}
+html_report() { # html_report [HEAD_EXTRA]
+  printf '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n%s\n<title>Cryptographic inventory: Example Client</title>\n</head>\n<body>\n<header class="cover">\n  <div class="cover-inner">\n    <div class="cover-brand">\n      <p class="doc-kind">%s</p>\n' "${1-}" 'Cryptographic inventory assessment'
+  printf '    </div>\n    <h1>Example Client</h1>\n</header>\n</body>\n</html>\n'
+}
+md_report >"$here/report.md"
+html_report >"$here/report.html"
+md_report >"$repo/elsewhere/notes.txt" # a full report, renamed and moved
+git -C "$repo" add -A
+expected="elsewhere/notes.txt
+reports/sweep-1/example/baseline/report.html
+reports/sweep-1/example/baseline/report.md"
+got=$(unmarked_reports "$repo")
+if [ "$got" != "$expected" ]; then
+  printf 'FAIL: reports without the excerpt marker were not all refused; expected:\n%s\ngot:\n%s\n' "$expected" "$got" >&2
+  exit 1
+fi
+echo "ok: a report without the marker is refused, by content, under any name"
+
+{ md_report; echo; echo '<!-- census-excerpt: public excerpt -->'; } >"$here/report.md"
+html_report '<meta name="census-excerpt" content="public excerpt">' >"$here/report.html"
+rm "$repo/elsewhere/notes.txt"
+printf '%s %s: Example Client\n\nFrom the sweep of 1 December 2026.\n' '#' 'Remediation progress' >"$repo/reports/sweep-1/example/progress.md"
+printf '<!doctype html>\n<html lang="en">\n<head>\n<title>Remediation progress: Example Client</title>\n</head>\n<body>\n<header class="cover">\n  <div class="cover-inner">\n    <p class="doc-kind">Remediation progress</p>\n</header>\n</body>\n</html>\n' >"$repo/reports/sweep-1/example/progress.html"
+git -C "$repo" add -A
+got=$(unmarked_reports "$repo")
+if [ -n "$got" ]; then
+  printf 'FAIL: excerpts or progress reports were refused:\n%s\n' "$got" >&2
+  exit 1
+fi
+echo "ok: the same reports with the marker, and progress reports, are allowed"
+
+{ md_report; echo; echo '<meta name="census-excerpt" content="public excerpt">'; } >"$here/report.md"
+html_report >"$here/report.html"
+echo '<!-- <meta name="census-excerpt" content="public excerpt"> -->' >>"$here/report.html"
+git -C "$repo" add -A
+expected="reports/sweep-1/example/baseline/report.html
+reports/sweep-1/example/baseline/report.md"
+got=$(unmarked_reports "$repo")
+if [ "$got" != "$expected" ]; then
+  printf 'FAIL: a marker of the wrong format, or outside <head>, was accepted; expected:\n%s\ngot:\n%s\n' "$expected" "$got" >&2
+  exit 1
+fi
+echo "ok: only each format's own marker counts, and HTML's only in <head>"
+
+unmarked=$(unmarked_reports "$root")
+if [ -n "$unmarked" ]; then
+  echo "FAIL: committed reports without the public excerpt marker (a full report holds the paid guidance, ADR-0003; render the excerpt with --excerpt into its own --out directory):" >&2
+  echo "$unmarked" >&2
+  exit 1
+fi
+echo "ok: every committed report is a public excerpt"
 
 echo "== working tree"
 gitleaks_in "$root" dir

@@ -73,7 +73,7 @@ check: ## Run the self-checks from the sweeper (needs `make up`)
 sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>
 	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" CENSUS_LICENSE_PATH="$(if $(CENSUS_LICENSE),$(abspath $(CENSUS_LICENSE)))" scripts/sweep $(CLIENT) $(STAGE)
 
-lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, and for a Tidewell image lock out of step with its stage
+lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a committed report that is not a public excerpt, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, and for a Tidewell image lock out of step with its stage
 	scripts/secret-scan.sh
 	scripts/not-vendored
 	scripts/manifest-gaps
