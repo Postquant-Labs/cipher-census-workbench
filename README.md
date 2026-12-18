@@ -114,11 +114,12 @@ make down    # remove containers, networks, volumes and the cluster; fails if
              # any are left
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # skipping make sweep's census-out/ but failing if any of it is
-             # tracked, a check (with its self-test) that every committed
+             # tracked, a check (with its self-test) that every published
              # report is a public excerpt, proof no unplanted codebase is
-             # committed here, that each manifest gap links its product-gap issue, that no
-             # tracked file links the private product repository, and that
-             # each of Tidewell's image locks is in step with its stage
+             # committed here, that each manifest gap links its product-gap
+             # issue, that no tracked file links the private product
+             # repository, and that each of
+             # Tidewell's image locks is in step with its stage
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
              # sweep with the product
              # (see "Sweeping with the product")
@@ -252,14 +253,14 @@ guidance. Only public excerpts are committed, by #11's procedure. Render
 each excerpt (`census report <sweep-result.json> --excerpt`) into its own
 `--out` directory: by default it is written as `report.md` and
 `report.html` next to the result, over the full report there. `make lint`
-refuses a committed report without the excerpt marker the product writes
+refuses a published report without the excerpt marker the product writes
 into every excerpt, naming the file. It recognises a report by the header
 the product writes into every report, in any tracked text file, so a full
 report renamed or moved is still refused; progress reports have no excerpt
-mode and pass. Nothing in
-CI runs the product; CI checks only that `make sweep` without `CENSUS_BIN`
-fails, naming it, and that with a Linux binary but without a licence, or
-with a file that is not one, it fails naming `CENSUS_LICENSE`.
+mode and pass. Nothing in CI runs the product; CI checks only that
+`make sweep` without `CENSUS_BIN` fails, naming it, and that with a Linux
+binary but without a licence, or with a file that is not one, it fails
+naming `CENSUS_LICENSE`.
 
 Set `PROJECT=<name>` on any target to run a second copy side by side (for
 example in another git worktree). Tidewell's kind cluster is named after it,
@@ -533,7 +534,7 @@ scripts/manifest-gaps          checks each manifest's `no` links a product-gap i
                                no tracked file links the private product repository (make lint)
 scripts/stage                  moves clients between stages (make stage, make reset)
 scripts/secret-scan.sh         gitleaks, with an allowlist self-test; refuses a
-                               committed report that is not a public excerpt
+                               published report that is not a public excerpt
 ```
 
 ### Adding a host or a planted problem
