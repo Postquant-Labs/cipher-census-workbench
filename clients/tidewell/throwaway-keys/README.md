@@ -151,11 +151,13 @@ its certificate in the `istio-ca-root-cert` ConfigMap of every namespace,
 where the grant reads it. Left to itself it would make a new one on every
 bring-up. It uses one it finds in that Secret instead, so
 `scripts/cluster` (`mesh`) loads the committed `istio-ca.*` there before it
-starts istiod, and `scripts/cluster up` fails if the root istiod publishes is
-not the committed one. They are not made with OpenSSL: istiod 1.31.5 made
-them, on the workbench's first bring-up with the mesh (2026-12-19 UTC), and
-they were copied out of the Secret byte for byte (`ca-cert.pem` and
-`ca-key.pem`; its `root-cert.pem` is the same certificate). The workload
+starts any istiod revision, and `scripts/cluster up` fails if the root istiod
+publishes is not the committed one. Every revision reads the same Secret, so
+istiod 1.32.1, installed beside 1.31.5 at `mid-migration` and alone at
+`migrated`, issues under the same root. They are not made with OpenSSL:
+istiod 1.31.5 made them, on the workbench's first bring-up with the mesh
+(2026-12-19 UTC), and they were copied out of the Secret byte for byte
+(`ca-cert.pem` and `ca-key.pem`; its `root-cert.pem` is the same certificate). The workload
 certificates istiod issues the sidecars are new per Pod, and stay in the
 sidecars' memory.
 

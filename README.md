@@ -407,21 +407,28 @@ and fails if its node, its network or its admin kubeconfig is left.
   notify-svc (both built from their codebases, below), and pq-edge behind
   `pq.tidewell.test`. Everything is applied
   server-side, so `make up` again re-applies it without disturbing a stage.
-- **The service mesh.** Istio 1.31.5 in sidecar mode (T14), from
-  `clients/tidewell/cluster/mesh/`: Istio's own Helm charts at that release,
-  rendered into committed manifests by `clients/tidewell/cluster/mesh/render`
-  (helm in a pinned image, on the release archive `scripts/fetch` downloads
-  and checks against its pinned SHA-256), with Istio's demo profile (small
-  resource requests) and every image pinned by digest. `make lint`
-  (`render --check`) renders them again and fails if the committed ones
-  differ, so the version cannot drift. istiod is installed as a **revision**,
-  `1-31-5`, and only the `booking` and `notify` namespaces are labelled for
-  it (`istio.io/rev`), so only their Pods get sidecars, and a second revision
-  can later be installed beside it for a canary upgrade. `scripts/cluster`
-  restarts a Deployment whose Pods are not on their namespace's revision
-  (`remesh`), and loads Istio's CA from a committed key before istiod starts
-  (see the keys' README). Bring-up applies the mesh after cert-manager, and
-  waits for istiod before Tidewell's services' Pods are made.
+- **The service mesh.** Istio in sidecar mode (T14), from
+  `clients/tidewell/cluster/mesh/`: Istio's own Helm charts at each release
+  the mesh runs (1.31.5 and 1.32.1), rendered into committed manifests by
+  `clients/tidewell/cluster/mesh/render` (helm in a pinned image, on the
+  release archives `scripts/fetch` downloads and checks against their pinned
+  SHA-256), with Istio's demo profile (small resource requests) and every
+  image pinned by digest. `make lint` (`render --check`) renders them again
+  and fails if the committed ones differ, so no version can drift. Each
+  istiod is installed as a **revision** (`1-31-5`, `1-32-1`), and only the
+  `booking` and `notify` namespaces are labelled for one (`istio.io/rev`), so
+  only their Pods get sidecars. Which renderings run is the stage's
+  (`clients/tidewell/cluster/stages/<stage>/mesh`), as is the revision the
+  namespaces are labelled for (`stages/<stage>/namespaces.yaml`): Tidewell
+  upgrades by canary revision, 1.31.5 alone at `baseline`, 1.32.1 installed
+  beside it at `mid-migration` with the namespaces still on 1.31.5, and at
+  `migrated` the namespaces on 1.32.1 and 1.31.5 removed. Applying a stage
+  installs its revisions and waits for each istiod before Tidewell's
+  services' Pods are made, restarts a Deployment whose Pods are not on their
+  namespace's revision (`remesh`), then removes the revisions the stage does
+  not run (`prune_mesh`), so `make reset` brings back 1.31.5 alone. Istio's
+  CA is loaded from a committed key before any istiod starts (see the keys'
+  README), so every revision issues under the same root.
 - **The self-checks' own account.** T14's self-check must read the sidecars'
   Envoy statistics with `kubectl exec`, which the grant may not do. So the
   cluster has a service account of the workbench's,

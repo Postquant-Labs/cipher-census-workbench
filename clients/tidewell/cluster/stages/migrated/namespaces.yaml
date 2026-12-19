@@ -1,0 +1,18 @@
+# Tidewell's cluster at migrated: the istiod revision the meshed namespaces
+# are labelled for (see stages/baseline/).
+#
+# T14: relabelled for 1-32-1 (mesh), so the Pods rolled out at this stage
+# are injected with Istio 1.32.1's sidecars, and 1-31-5 is removed.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: booking
+  labels:
+    istio.io/rev: 1-32-1
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: notify
+  labels:
+    istio.io/rev: 1-32-1

@@ -18,6 +18,12 @@
 # field that changes between stages, at that stage's values.
 #   T03, T04 - ingress-nginx's TLS groups for app.tidewell.test gain
 #              X25519MLKEM768 from mid-migration on.
+#   T14 - the service mesh's control plane, as the stage's list names it
+#         (stages/<stage>/mesh), and the istiod revision booking and notify
+#         are labelled for: Istio 1.31.5 alone at baseline; 1.32.1 installed
+#         beside it at mid-migration, the namespaces still on 1.31.5; at
+#         migrated, the namespaces on 1.32.1 and 1.31.5 removed, once the
+#         services' Pods are on 1.32.1's sidecars.
 # And it rebuilds booking-api and notify-svc from their codebases as the
 # forge now holds them, with the stage's base images
 # (clients/tidewell/cluster/stages/<stage>/images), and rolls them out, so
@@ -27,8 +33,10 @@
 #
 # stage-apply --check STAGE succeeds if STAGE can be applied: a stage whose
 # cluster configuration, clients/tidewell/cluster/stages/<stage>/, exists,
-# with its images, and for which each Node codebase (one with a package.json)
-# has the workbench's lock, clients/tidewell/images/<repo>/locks/<stage>/
+# with its images and its mesh (stages/<stage>/mesh, each rendering it names
+# in clients/tidewell/cluster/mesh/), and for which each Node codebase (one
+# with a package.json) has the workbench's lock,
+# clients/tidewell/images/<repo>/locks/<stage>/
 # package-lock.json (clients/tidewell/images/locks --present; that each lock
 # is in step with the stage's package.json is its --check's, in make lint).
 set -eu
@@ -44,6 +52,17 @@ if [ "${1-}" = --check ]; then
     echo "tidewell's cluster has no images for $2 ($here/cluster/stages/$2/images)" >&2
     exit 1
   fi
+  mesh=$here/cluster/stages/$2/mesh
+  if [ ! -f "$mesh" ]; then
+    echo "tidewell's cluster has no mesh for $2 ($mesh)" >&2
+    exit 1
+  fi
+  for f in $(grep -v -e '^#' -e '^$' "$mesh"); do
+    if [ ! -f "$here/cluster/mesh/$f" ]; then
+      echo "$mesh names $f, which is not in $here/cluster/mesh/" >&2
+      exit 1
+    fi
+  done
   exec "$here/images/locks" --present "$2"
 fi
 

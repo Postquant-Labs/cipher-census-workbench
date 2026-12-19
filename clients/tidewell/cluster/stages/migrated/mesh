@@ -1,0 +1,9 @@
+# Tidewell's service mesh at migrated (T14); see stages/baseline/mesh.
+#
+# The canary upgrade, finished: booking and notify are labelled for 1-32-1
+# (namespaces.yaml), so the services' Pods are restarted onto Istio 1.32.1's
+# sidecars, whose Envoy (1.40) puts X25519MLKEM768 first; 1.32.1's base
+# chart makes 1-32-1 the default revision; and 1-31-5, on no Pod any more,
+# is removed.
+istio-base-1.32.1.yaml
+istiod-1-32-1.yaml

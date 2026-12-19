@@ -1,0 +1,11 @@
+# Tidewell's service mesh at mid-migration (T14); see stages/baseline/mesh.
+#
+# Istio's canary upgrade, half done: istiod 1.32.1 (revision 1-32-1) is
+# installed beside 1.31.5, which stays the default revision, with 1.31.5's
+# base chart. booking and notify are still labelled for 1-31-5
+# (namespaces.yaml), so the services' Pods this stage rolls out are still
+# injected with 1.31.5's sidecars: the control plane was upgraded, the data
+# plane was not, and the mesh's mTLS still negotiates X25519.
+istio-base-1.31.5.yaml
+istiod-1-31-5.yaml
+istiod-1-32-1.yaml

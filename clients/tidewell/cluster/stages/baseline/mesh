@@ -1,0 +1,11 @@
+# Tidewell's service mesh at baseline (T14): the renderings of Istio's charts
+# in clients/tidewell/cluster/mesh/ that this stage runs, one per line, the
+# base chart first, then each istiod revision. scripts/cluster (mesh)
+# applies them, and removes any istiod revision not listed (prune_mesh) once
+# the services are on the sidecars of the revision namespaces.yaml labels
+# their namespaces for.
+#
+# One control plane, Istio 1.31.5 (revision 1-31-5, the default), whose
+# sidecars' Envoy (1.39) negotiates X25519 for the mesh's mTLS.
+istio-base-1.31.5.yaml
+istiod-1-31-5.yaml

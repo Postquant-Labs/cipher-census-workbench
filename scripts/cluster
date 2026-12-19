@@ -163,17 +163,24 @@ recorded_stage() {
 # stage STAGE: applies STAGE's cluster configuration. Each stage's directory
 # holds every field that changes between stages, at that stage's values (not
 # a change from the stage before), applied under the tidewell-stage field
-# manager, so applying it alone brings the cluster to that stage. Then it
-# builds Tidewell's services from the codebases the forge holds (which
-# forge-seed --stage has brought to STAGE), and rolls them out.
+# manager, so applying it alone brings the cluster to that stage. First, the
+# mesh's control plane as the stage runs it (mesh), so the sidecar injectors
+# the stage's namespaces are labelled for serve before any Pod is made. Then
+# it builds Tidewell's services from the codebases the forge holds (which
+# forge-seed --stage has brought to STAGE), and rolls them out, onto the
+# sidecars of the revision their namespaces are now labelled for. Last, it
+# removes the istiod revisions the stage does not run, once no Pod is left
+# on them (prune_mesh).
 stage() {
   local stage=$1
   compgen -G "$dir/stages/$stage/*.yaml" >/dev/null \
     || die "tidewell's cluster has no configuration for $stage ($dir/stages/$stage/*.yaml)"
   [ -f "$dir/stages/$stage/images" ] \
     || die "tidewell's cluster has no images for $stage ($dir/stages/$stage/images)"
+  mesh "$stage"
   manifests "$dir/stages/$stage"/*.yaml | apply tidewell-stage
   build_images "$stage"
+  prune_mesh "$stage"
 }
 
 # forge_seed ARGS...: runs forge-seed ARGS... in the forge.
@@ -290,37 +297,83 @@ addons() {
   kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
   kubectl -n cert-manager rollout status deployment/cert-manager deployment/cert-manager-cainjector \
     deployment/cert-manager-webhook --timeout=300s
-
-  mesh
 }
 
-# mesh: Tidewell's service mesh (T14), Istio in sidecar mode, from the
-# committed renderings of Istio's charts (clients/tidewell/cluster/mesh/,
-# made by its render script): the base chart, then each istiod revision.
-# Waits until each istiod serves, so its sidecar injector is there before
-# Tidewell's services' Pods are made (build_images): its webhook fails a Pod
-# it cannot reach.
+# mesh_renderings STAGE: prints the mesh renderings STAGE runs, one per line,
+# from its list, clients/tidewell/cluster/stages/<stage>/mesh: one base chart
+# (istio-base-<version>.yaml), then one or more istiod revisions
+# (istiod-<revision>.yaml), each a file in clients/tidewell/cluster/mesh/.
+mesh_renderings() {
+  local list=$dir/stages/$1/mesh f names
+  [ -f "$list" ] || die "tidewell's cluster has no mesh for $1 ($list)"
+  names=$(grep -v -e '^#' -e '^$' "$list" || true)
+  grep -q '^istio-base-' <<<"$names" && grep -q '^istiod-' <<<"$names" \
+    || die "$list names no base chart or no istiod revision"
+  for f in $names; do
+    [ -f "$dir/mesh/$f" ] || die "$list names $f, which is not in $dir/mesh/"
+  done
+  echo "$names"
+}
+
+# mesh STAGE: Tidewell's service mesh (T14), Istio in sidecar mode, as STAGE
+# runs it, from the committed renderings of Istio's charts
+# (clients/tidewell/cluster/mesh/, made by its render script) that the
+# stage's list names (mesh_renderings): the base chart, then each istiod
+# revision. A revision the stage adds is installed beside the ones already
+# running: Istio's canary upgrade. Waits until each istiod serves, so its
+# sidecar injector is there before the stage labels booking and notify for
+# it and Tidewell's services' Pods are made (build_images): its webhook
+# fails a Pod it cannot reach.
 #
 # Istio's CA is istiod's own self-signed one, as Istio makes it by default
 # (RSA-2048, O=cluster.local, ten years), but made once and committed
 # (throwaway-keys/cluster/istio-ca.*, ADR-0002) and loaded as the Secret
 # istiod keeps it in, istio-system/istio-ca-secret, before istiod starts:
-# istiod uses the one it finds there rather than making a new one on every
-# bring-up (wait_ready fails if it did not).
+# every istiod revision uses the one it finds there rather than making a new
+# one, so the mesh's root is the same at every stage and on every bring-up
+# (wait_ready fails if it is not).
 mesh() {
-  local f istiod
-  say "Istio, Tidewell's service mesh: $(cd "$dir/mesh" && echo istiod-*.yaml | sed 's/\.yaml//g')"
-  for f in "$dir"/mesh/istio-base-*.yaml; do
-    apply upstream <"$f"
+  local renderings istiods f
+  renderings=$(mesh_renderings "$1")
+  istiods=$(grep '^istiod-' <<<"$renderings")
+  say "Istio, Tidewell's service mesh, at $1: $(sed 's/\.yaml$//' <<<"$renderings" | xargs)"
+  for f in $(grep '^istio-base-' <<<"$renderings"); do
+    apply upstream <"$dir/mesh/$f"
   done
   printf 'apiVersion: v1\nkind: Secret\ntype: istio.io/ca-root\nmetadata:\n  name: istio-ca-secret\n  namespace: istio-system\ndata:\n  ca-cert.pem: %s\n  ca-key.pem: %s\n  root-cert.pem: %s\n  cert-chain.pem: ""\n  key.pem: ""\n' \
     "$(b64 "$keys/istio-ca.crt")" "$(b64 "$keys/istio-ca.key")" "$(b64 "$keys/istio-ca.crt")" | apply
-  for f in "$dir"/mesh/istiod-*.yaml; do
-    apply upstream <"$f"
+  for f in $istiods; do
+    apply upstream <"$dir/mesh/$f"
   done
+  for f in $istiods; do
+    # its Deployment, istiod-<revision>
+    kubectl -n istio-system rollout status "deployment/${f%.yaml}" --timeout=300s
+  done
+}
+
+# prune_mesh STAGE: removes every istiod revision STAGE does not run (its
+# rendering, clients/tidewell/cluster/mesh/istiod-<revision>.yaml, is not on
+# the stage's list), and waits until its Pods are gone. Run once the stage's
+# workloads are on the sidecars of the revision their namespaces are
+# labelled for, so no injected Pod is left on a revision removed. Each
+# revision's objects are all named for it, so removing one leaves the others
+# alone; the base chart's (CRDs, the default validating webhook) stay, at
+# the stage's version (mesh).
+prune_mesh() {
+  local renderings f rev removed
+  renderings=$(mesh_renderings "$1")
   for f in "$dir"/mesh/istiod-*.yaml; do
-    istiod=$(basename "$f" .yaml) # its Deployment, istiod-<revision>
-    kubectl -n istio-system rollout status "deployment/$istiod" --timeout=300s
+    # A revision the stage runs stays.
+    if grep -qxF "$(basename "$f")" <<<"$renderings"; then continue; fi
+    rev=$(basename "$f" .yaml)
+    rev=${rev#istiod-}
+    # Every time, so a removal cut short is finished; quiet if nothing was left.
+    removed=$(kubectl delete --ignore-not-found --wait=true -f - <"$f")
+    [ -n "$removed" ] || continue
+    say "removed istiod revision $rev, which $1 does not run ($(wc -l <<<"$removed" | tr -d ' ') objects)"
+    # Its Pods outlive the Deployment for a moment; none left is done.
+    [ -z "$(kubectl -n istio-system get pods -l "app=istiod,istio.io/rev=$rev" -o name)" ] \
+      || kubectl -n istio-system wait --for=delete pod -l "app=istiod,istio.io/rev=$rev" --timeout=300s >/dev/null
   done
 }
 
