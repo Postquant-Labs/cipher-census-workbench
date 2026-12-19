@@ -24,14 +24,14 @@ authorization:
   authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
   reference: cipher-census-workbench
 grants:
-  - kubernetes: kubeconfig # T01, T02, T03, T04, T05, T06, T09, T11, T12, T13, T15, T16
+  - kubernetes: kubeconfig # T01, T02, T03, T04, T05, T06, T09, T11, T12, T13, T15, T16, T17
     name: cluster
   - tls_endpoints:
       - host: pq.tidewell.test # T10
   - repository: https://forge.larkspur.test/tidewell/booking-api.git # T01, T07, T13, T15
     token_file: repo-token
     ca_file: workbench-ca.crt
-  - repository: https://forge.larkspur.test/tidewell/notify-svc.git # T02, T08, T12
+  - repository: https://forge.larkspur.test/tidewell/notify-svc.git # T02, T08, T12, T17
     token_file: repo-token
     ca_file: workbench-ca.crt
   - repository: https://forge.larkspur.test/tidewell/dex.git # unplanted

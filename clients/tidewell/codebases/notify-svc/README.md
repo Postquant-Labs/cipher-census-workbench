@@ -19,6 +19,18 @@ go build .
   CIRCL; `internal/webhook/receipt.go`), and logged with it. The receipt
   key's public half is logged at start.
 
+**Delivery log.** notify-svc writes each event it takes, and what became of
+each subscriber's copy, to its delivery log (JSON lines, `DELIVERY_LOG`). For
+a support ticket, the operations team exports it from the running service:
+
+```sh
+kubectl -n notify exec deploy/notify-svc -- /notify-svc export-deliveries OPS-1234
+```
+
+The export is sealed to the operations team's X25519 public key
+(`internal/export/seal.go`; X25519, HKDF-SHA256, ChaCha20-Poly1305), so it
+can go into the ticket as it is: only the team's private key opens it.
+
 Configuration is from the environment (`main.go`):
 
 | Variable | Default |
@@ -28,3 +40,4 @@ Configuration is from the environment (`main.go`):
 | `BOOKING_JWT_PUBLIC_KEY_FILE` | `/etc/booking-jwt/public.pem` |
 | `JWT_ISSUER` | `https://app.tidewell.test` |
 | `SUBSCRIPTIONS_FILE` | `/etc/notify/subscriptions.json` |
+| `DELIVERY_LOG` | `/var/lib/notify/deliveries.jsonl` |

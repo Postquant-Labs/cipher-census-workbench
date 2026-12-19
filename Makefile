@@ -77,7 +77,7 @@ check: ## Run the self-checks from the sweeper (needs `make up`)
 sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>
 	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" CENSUS_LICENSE_PATH="$(if $(CENSUS_LICENSE),$(abspath $(CENSUS_LICENSE)))" scripts/sweep $(CLIENT) $(STAGE)
 
-lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a published report that is not a public excerpt, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, for a Tidewell image lock out of step with its stage, and for Tidewell's mesh manifests out of step with Istio's pinned charts
+lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a published report that is not a public excerpt, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, for a Tidewell image lock or Go module list (go.mod, go.sum) out of step with its stage, and for Tidewell's mesh manifests out of step with Istio's pinned charts
 	scripts/secret-scan.sh
 	scripts/not-vendored
 	scripts/manifest-gaps

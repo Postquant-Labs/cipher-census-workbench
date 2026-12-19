@@ -1,6 +1,9 @@
 // notify-svc sends Tidewell Scheduling's booking events to the webhook
 // endpoints its customers register. booking-api calls it inside the cluster,
 // over mutual TLS, with the session token of whoever made the change.
+//
+// `notify-svc export-deliveries TICKET` prints the delivery log, sealed for
+// the operations team (internal/export), for a support ticket.
 package main
 
 import (
@@ -9,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -16,6 +20,7 @@ import (
 	"time"
 
 	"github.com/tidewell/notify-svc/internal/auth"
+	"github.com/tidewell/notify-svc/internal/export"
 	"github.com/tidewell/notify-svc/internal/webhook"
 )
 
@@ -27,6 +32,22 @@ func env(name, fallback string) string {
 }
 
 func main() {
+	deliveries := &export.Log{Path: env("DELIVERY_LOG", "/var/lib/notify/deliveries.jsonl")}
+	if len(os.Args) > 1 && os.Args[1] == "export-deliveries" {
+		if len(os.Args) != 3 || os.Args[2] == "" {
+			fmt.Fprintln(os.Stderr, "usage: notify-svc export-deliveries TICKET")
+			os.Exit(2)
+		}
+		sealed, err := deliveries.SealedExport(os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(sealed); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	verifier, err := auth.NewVerifier(
 		env("BOOKING_JWT_PUBLIC_KEY_FILE", "/etc/booking-jwt/public.pem"),
 		env("JWT_ISSUER", "https://app.tidewell.test"))
@@ -62,6 +83,8 @@ func main() {
 			http.Error(w, "not an event", http.StatusBadRequest)
 			return
 		}
+		log.Printf("%s from %s", event.Type, claims.Subject)
+		record(deliveries, export.Entry{Event: event.Type, Outcome: "accepted", Detail: "from " + claims.Subject})
 		for _, s := range subs {
 			if !s.Wants(event.Type) {
 				continue
@@ -72,13 +95,14 @@ func main() {
 				receipt, err := deliverer.Send(ctx, s, payload)
 				if err != nil {
 					log.Printf("%s for %s: %v", event.Type, s.Account, err)
+					record(deliveries, export.Entry{Event: event.Type, Account: s.Account, Outcome: "failed", Detail: err.Error()})
 					return
 				}
 				b, _ := json.Marshal(receipt)
 				log.Printf("%s for %s: delivered, receipt %s", event.Type, s.Account, b)
+				record(deliveries, export.Entry{Event: event.Type, Account: s.Account, Outcome: "delivered", Detail: string(b)})
 			}(s)
 		}
-		log.Printf("%s from %s", event.Type, claims.Subject)
 		w.WriteHeader(http.StatusAccepted)
 	})
 
@@ -105,4 +129,13 @@ func main() {
 	}
 	log.Printf("notify-svc listening on %s", srv.Addr)
 	log.Fatal(srv.ListenAndServeTLS(dir+"/tls.crt", dir+"/tls.key"))
+}
+
+// record adds e to the delivery log, stamped now; a log that cannot be
+// written is logged, and the delivery goes on.
+func record(l *export.Log, e export.Entry) {
+	e.At = time.Now().UTC()
+	if err := l.Append(e); err != nil {
+		log.Printf("delivery log: %v", err)
+	}
 }

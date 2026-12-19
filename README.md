@@ -120,7 +120,8 @@ make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # committed here, that each manifest gap links its product-gap
              # issue, that no tracked file links the private product
              # repository, that each of
-             # Tidewell's image locks is in step with its stage, and that
+             # Tidewell's image locks, and notify-svc's go.mod and go.sum,
+             # is in step with its stage, and that
              # Tidewell's mesh manifests are what Istio's pinned charts render
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
              # sweep with the product
@@ -436,8 +437,9 @@ and fails if its node, its network or its admin kubeconfig is left.
   (`prune_peer_authentications`), and `make reset` removes `notify`'s.
 - **The self-checks' own account.** T14's and T16's self-checks must read the
   sidecars' Envoy statistics with `kubectl exec`, which the grant may not do,
-  and T16's must send plaintext from a Pod outside the mesh. So the cluster
-  has a service account of the workbench's,
+  T16's must send plaintext from a Pod outside the mesh, and T17's must run
+  notify-svc's own binary in its container, to export its delivery log. So
+  the cluster has a service account of the workbench's,
   `kube-system/workbench-self-check`, that may only read Pods and exec into
   them in `booking`, `notify` and `workbench-probe`
   (`clients/tidewell/cluster/base/self-check.yaml`). `workbench-probe` holds
@@ -519,7 +521,7 @@ and fails if its node, its network or its admin kubeconfig is left.
   commit and the stage, and booking-api reports the commit, its Node and its
   OpenSSL at `https://app.tidewell.test/version`. The Dockerfiles are the
   workbench's, not the codebases', so nothing in a repository names the
-  release an image runs on. The T01, T02, T11, T12, T13 and T15 self-checks prove, through
+  release an image runs on. The T01, T02, T11, T12, T13, T15 and T17 self-checks prove, through
   the grant, that each Deployment runs the image built from its stage's head
   and is ready (`prove_staged_workload`, `checks/lib.sh`). The forge is
   seeded before the cluster comes up, for that.
@@ -790,7 +792,13 @@ to the stage like any other.
 notify-svc needs no lock of the workbench's: its `go.mod` and `go.sum`, the
 codebase's own and the same at every stage, fix every module and its hash,
 `go build` refuses a module `go.sum` does not name, and the Go image's
-`GOTOOLCHAIN=local` keeps the pinned toolchain.
+`GOTOOLCHAIN=local` keeps the pinned toolchain. `make lint` proves them
+complete and tidy at each stage instead (`clients/tidewell/images/locks
+--check`): `go mod tidy -diff` in the image's pinned Go (the first `FROM` of
+`clients/tidewell/images/notify-svc/Dockerfile`) on the codebase at the
+stage, after a self-test that a `go.sum` missing a module is refused. When a
+dependency changes, run `go mod tidy` with that Go release and commit both
+files.
 
 ### Adding an SSH access grant to a host
 

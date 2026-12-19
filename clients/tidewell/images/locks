@@ -17,7 +17,8 @@
 #       stage: `npm ci --dry-run` in the stage's base image (the stage's
 #       NODE_BASE_IMAGE, cluster/stages/<stage>/images) accepts the two.
 #       Self-test first: a package.json that has moved on from its lock is
-#       refused, so the check is not vacuous.
+#       refused, so the check is not vacuous. Then the same for each Go
+#       codebase's go.mod and go.sum (below).
 #   clients/tidewell/images/locks --refresh STAGE...
 #       writes each Node codebase's lock for STAGE, resolved by `npm install
 #       --package-lock-only` in the stage's base image, from the codebase's
@@ -36,10 +37,16 @@
 # up to that one applied (clients/tidewell/codebase-stages/<repo>/<stage>/),
 # as forge-seed applies them on the forge.
 #
-# Only Docker (and git) is needed: npm runs in the stage's pinned base image.
 # Go images need no lock of the workbench's: notify-svc's go.sum is the
 # codebase's, at every stage, and `go build` refuses a module go.sum does not
-# name (clients/tidewell/images/notify-svc/Dockerfile).
+# name (clients/tidewell/images/notify-svc/Dockerfile). So --check proves the
+# codebase's own instead: for each Go codebase (one with a go.mod), at each
+# stage, `go mod tidy -diff` in the Go image its Dockerfile builds with (the
+# first FROM line) finds go.mod and go.sum complete and tidy, so the image's
+# `go build` fetches exactly what go.sum names, and refuses nothing.
+# Self-test first: a go.sum missing a module is refused.
+#
+# Only Docker (and git) is needed: npm and go run in pinned images.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -87,6 +94,50 @@ package_json() {
     [ "$s" != "$want" ] || return 0
   done
   die "$want is not one of tidewell's stages ($(stages | xargs))"
+}
+
+# go_repos: Tidewell's Go codebases, those with a go.mod.
+go_repos() {
+  local mod
+  for mod in "$here"/codebases/*/go.mod; do
+    if [ -f "$mod" ]; then basename "$(dirname "$mod")"; fi
+  done
+}
+
+# go_image REPO: the Go image REPO's Dockerfile builds with (its first FROM).
+go_image() {
+  local image
+  image=$(awk 'toupper($1) == "FROM" { print $2; exit }' "$here/images/$1/Dockerfile" 2>/dev/null)
+  [ -n "$image" ] || die "images/$1/Dockerfile names no image to build with"
+  printf '%s\n' "$image"
+}
+
+# codebase_at REPO STAGE DIR: writes REPO's whole codebase at STAGE to DIR,
+# as package_json does its package.json.
+codebase_at() {
+  local repo=$1 want=$2 dir=$3 s patch
+  cp -R "$here/codebases/$repo/." "$dir/"
+  for s in $(stages); do
+    for patch in "$here/codebase-stages/$repo/$s"/*.patch; do
+      [ -f "$patch" ] || continue
+      (cd "$dir" && git apply "$patch") || die "$(rel "$patch") does not apply to $repo"
+    done
+    [ "$s" != "$want" ] || return 0
+  done
+  die "$want is not one of tidewell's stages ($(stages | xargs))"
+}
+
+# go_tidy IMAGE DIR: `go mod tidy -diff` in IMAGE finds DIR's go.mod and
+# go.sum complete and tidy; prints go's complaint otherwise. Modules are
+# fetched through Go's proxy, checked against go.sum's hashes and Go's
+# checksum database, into a cache every call shares.
+go_tidy() {
+  local out
+  mkdir -p "$tmp/gomodcache"
+  out=$(docker run --rm --user "$(id -u):$(id -g)" -v "$2:/w" -w /w -v "$tmp/gomodcache:/gomodcache" \
+          -e HOME=/tmp -e GOMODCACHE=/gomodcache -e GOCACHE=/tmp/gocache -e GOFLAGS=-modcacherw \
+          "$1" go mod tidy -diff 2>&1) \
+    || { printf '%s\n' "$out"; return 1; }
 }
 
 # npm_in IMAGE DIR ARGS...: runs npm ARGS... in IMAGE, in DIR, as the calling
@@ -154,6 +205,22 @@ check() {
     echo "ok: $repo's $first lock with an extra dependency in package.json is refused"
   done
 
+  [ -n "$(go_repos)" ] || die "no Go codebase (clients/tidewell/codebases/*/go.mod)"
+  echo "== self-test: a go.sum missing a module is refused"
+  for repo in $(go_repos); do
+    rm -rf "$tmp/probe" && mkdir "$tmp/probe"
+    codebase_at "$repo" "$first" "$tmp/probe"
+    # Drop every line of go.sum's first module.
+    awk 'NR == 1 { drop = $1 } $1 != drop' "$tmp/probe/go.sum" >"$tmp/probe/s" && mv "$tmp/probe/s" "$tmp/probe/go.sum"
+    image=$(go_image "$repo")
+    if out=$(go_tidy "$image" "$tmp/probe"); then
+      die "self-test: go mod tidy accepted $repo's $first go.sum with a module missing"
+    fi
+    grep -q '^+' <<<"$out" \
+      || die "self-test: go mod tidy refused the probe, but not with the missing lines:"$'\n'"$out"
+    echo "ok: $repo's $first go.sum with a module missing is refused"
+  done
+
   echo "== each stage's locks are in step with its package.json"
   for stage; do
     for repo in $(node_repos); do
@@ -166,6 +233,18 @@ check() {
       out=$(in_step "$image" "$tmp/w") \
         || die "$(rel "$lock") is not in step with $repo's package.json at $stage (--refresh $stage):"$'\n'"$out"
       echo "ok: $(rel "$lock") ($(grep -c '"resolved":' "$lock") packages, ${image%%@*})"
+    done
+  done
+
+  echo "== each stage's Go codebases have complete, tidy go.mod and go.sum"
+  for stage; do
+    for repo in $(go_repos); do
+      rm -rf "$tmp/w" && mkdir "$tmp/w"
+      codebase_at "$repo" "$stage" "$tmp/w"
+      image=$(go_image "$repo")
+      out=$(go_tidy "$image" "$tmp/w") \
+        || die "$repo's go.mod and go.sum at $stage are not complete and tidy:"$'\n'"$out"
+      echo "ok: $repo at $stage ($(awk '$2 !~ /\/go\.mod$/' "$tmp/w/go.sum" | wc -l | tr -d ' ') modules in go.sum, ${image%%@*})"
     done
   done
 }

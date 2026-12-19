@@ -78,6 +78,10 @@ services:
       # the shop's own code with it to sign a link, and verifies the signature
       # against the committed public key with openssl.
       - ./clients/quillfeather/throwaway-keys/shop:/workbench/client-keys/quillfeather/shop:ro
+      # Tidewell's operations team's delivery-log export key (T17): its
+      # self-check opens an export the running notify-svc sealed to it, with
+      # openssl.
+      - ./clients/tidewell/throwaway-keys/ops:/workbench/client-keys/tidewell/ops:ro
     depends_on:
       qf-web01:
         condition: service_healthy

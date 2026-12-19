@@ -2,8 +2,10 @@
 # running Pod, which Tidewell's grant may not (it has no pods/exec, and must
 # not). T14's and T16's self-checks read the mesh's sidecars' Envoy
 # statistics, which only the sidecar itself serves (`pilot-agent request GET
-# stats`, through `kubectl exec`), and T16's sends plaintext from a Pod
-# outside the mesh (below).
+# stats`, through `kubectl exec`), T16's sends plaintext from a Pod
+# outside the mesh (below), and T17's runs notify-svc's own binary in its
+# container to export the delivery log, sealed (`notify-svc
+# export-deliveries`).
 #
 # It is not Tidewell's, and not a grant: no sweep uses it, and the sweeper
 # holds no credential for it. `make check` mints a token for it, valid for an

@@ -37,6 +37,7 @@ by its full index line.
 | `cluster/istio-ca.key`, `cluster/istio-ca.crt` | RSA-2048 key (PKCS#1 PEM) and its self-signed CA certificate, `O=cluster.local`, valid to 2036, SHA-256 `00:6C:C5:F4:A2:D5:5B:A9:45:CF:0E:07:F3:0B:D9:C1:3E:3A:40:C5:DD:AE:AC:4B:E9:D7:C9:95:08:DA:81:31`, made by istiod 1.31.5 itself (see below) | the service mesh's CA: Secret `istio-system/istio-ca-secret`, which istiod signs the sidecars' workload certificates with; istiod publishes the certificate as the `istio-ca-root-cert` ConfigMap in every namespace | none (Istio's default CA, noted in the manifest; T14 is the mesh's key exchange) |
 | `tw-billing01/legacy-billing.tidewell.test.key`, `tw-billing01/legacy-billing.tidewell.test.crt` | RSA-2048 key and its self-signed certificate for `legacy-billing.tidewell.test`, valid to 2036 | `tw-billing01` nginx | none (T09's discovered target) |
 | `booking-api/dev-jwt.pem` | RSA-2048 private key (PKCS#8 PEM), public key SHA-256 `b0:ed:2f:68:c7:68:4b:ea:14:26:5b:bf:11:63:4d:48:da:4e:e4:95:a3:f2:4d:e0:04:77:6e:73:53:c3:87:ba` | the `booking-api` codebase's `config/dev-jwt.pem`, a symbolic link to it, which forge-seed commits as a file; deleted at `mid-migration` | T07 |
+| `ops/delivery-export.key`, `ops/delivery-export.pub` | X25519 private key (PKCS#8 PEM) and its public key (SPKI PEM), public key SHA-256 (DER) `44:b7:0a:d8:ff:5e:0a:13:fe:77:7d:6f:1e:17:ab:b1:41:37:8f:b3:08:2d:3d:6a:fe:b0:59:a1:b1:6c:b2:fe` | Tidewell's operations team's delivery-log export key. Its public half, raw and base64, is `OpsRecipient` in the `notify-svc` codebase (`internal/export/seal.go`), which notify-svc seals exports to; the private key is in neither the codebase nor the cluster. Mounted read-only in the sweeper at `/workbench/client-keys/tidewell/ops/`, where the T17 self-check opens an export the running notify-svc sealed, with `openssl` | T17 |
 
 **The ingress certificate and cert-manager.** cert-manager issues
 `app.tidewell.test`'s certificate (the `app-tls` Certificate in
@@ -48,7 +49,7 @@ same DNS names, the same issuer, ten years), so cert-manager keeps them: the
 Certificate is ready and no CertificateRequest is made. `scripts/cluster up`
 fails if cert-manager issues anyway.
 
-Generated once, with OpenSSL 3.5, by:
+Generated once, with OpenSSL 3.5 (`ops/`, with OpenSSL 3.6), by:
 
 ```sh
 cd cluster
@@ -106,6 +107,12 @@ openssl req -x509 -newkey rsa:2048 -noenc -sha256 -days 3650 \
 
 cd ../booking-api
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out dev-jwt.pem
+
+cd ../ops
+openssl genpkey -algorithm X25519 -out delivery-export.key
+openssl pkey -in delivery-export.key -pubout -out delivery-export.pub
+# notify-svc's OpsRecipient: the raw public key, base64.
+openssl pkey -in delivery-export.key -pubout -outform DER | tail -c 32 | base64
 ```
 
 **The API server's certificate.** The sweeper reaches the API server at
