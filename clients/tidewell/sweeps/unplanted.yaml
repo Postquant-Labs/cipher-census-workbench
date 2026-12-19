@@ -1,0 +1,17 @@
+# The sweep definition of Tidewell Scheduling's unplanted codebase,
+# dex (the SSO in front of its cluster), swept apart from the client's own
+# estate (estate.yaml): `make sweep CLIENT=tidewell [STAGE=<stage>]
+# CENSUS_BIN=<path>` sweeps both, but never saves this one to the ledger, and
+# its report is never published (ADR-0010).
+#
+# Paths are relative to this file; `make sweep` puts the grant files beside
+# it in the sweeper (see estate.yaml). Nothing secret is in this file.
+client: Tidewell Scheduling
+authorization:
+  client: Tidewell Scheduling
+  authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
+  reference: cipher-census-workbench
+grants:
+  - repository: https://forge.larkspur.test/tidewell/dex.git # unplanted
+    token_file: repo-token
+    ca_file: workbench-ca.crt

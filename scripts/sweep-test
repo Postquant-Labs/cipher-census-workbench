@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# sweep-test: proves `make sweep` (scripts/sweep) sweeps each client's unplanted
+# codebase apart from its own estate, and saves only the estate to the ledger
+# (docs/adr/0010-unplanted-codebases-are-swept-apart.md), without the licensed
+# product (CI runs it).
+#
+# It runs `make sweep` in a fixture workbench in a temporary directory: this
+# repository's Makefile, scripts, sweeper/sweep-run, and the clients' manifests
+# and committed sweep definitions. Two things stand in for the rest:
+#
+# - A stub `census`, which records how it was called and what each definition
+#   grants, in the reports and the ledger it writes.
+# - A stub `docker compose`, which runs what it is asked to run in the sweeper
+#   here instead, with the sweeper's paths in the temporary directory. So no
+#   workbench, and no Docker, is needed; jq is, as sweep-run uses it.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+export LC_ALL=C
+# Nothing from a make this runs under reaches the fixture's.
+unset MAKEFLAGS MAKELEVEL MFLAGS COMPOSE PROJECT CLIENT STAGE CENSUS_BIN CENSUS_LICENSE
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { printf 'FAIL: %s\n' "$*" >&2; [ ! -f "$tmp/log" ] || sed 's/^/    /' "$tmp/log" >&2; exit 1; }
+ok() { printf 'ok: %s\n' "$*"; }
+
+# The stubs ----------------------------------------------------------------
+
+# make sweep takes only a Linux (ELF) census, so the stub starts with a line
+# holding ELF's magic number, which the stub sweeper's tar takes off again.
+{ printf '\177ELF\n'; cat <<'STUB'; } >"$tmp/census"
+#!/usr/bin/env bash
+set -euo pipefail
+[ "${1-}" != --version ] || { echo "census 0.0.0 (stub)"; exit 0; }
+grep -q 'BEGIN CIPHER-CENSUS LICENSE' "$CIPHER_CENSUS_LICENSE" || { echo "stub census: no licence" >&2; exit 3; }
+[ "$*" != "license status" ] || exit 0
+command=$1; shift
+[ "$command" != sweep ] || echo "sweep $(basename "$1") $*" >>"$STUB/calls"
+definition="" client="" out="" ledger=1
+while [ $# -gt 0 ]; do
+  case $1 in
+    --no-ledger) ledger=""; shift ;;
+    --discover) shift ;;
+    --format) shift 2 ;;
+    --client) client=$2; shift 2 ;;
+    --out) out=$2; shift 2 ;;
+    -*) echo "stub census: unexpected argument $1" >&2; exit 2 ;;
+    *) definition=$1; shift ;;
+  esac
+done
+[ -n "$out" ]
+case $command in
+  sweep)
+    if grep -q grant-overprivileged "$definition"; then
+      echo 'refused: install restrict,command="/usr/local/bin/census collect --client ..." instead'
+      exit 2
+    fi
+    # What the definition grants, its comments left out.
+    grants=$(sed 's/^ *#.*//; s/ #.*//' "$definition" | sed -n '/^grants:/,$p')
+    mkdir -p "$out"
+    for f in sweep-result.json cbom.cdx.json report.md report.html; do echo "$grants" >"$out/$f"; done
+    [ -n "$ledger" ] || exit 0
+    client=$(sed -n 's/^client: *//p' "$definition")
+    dir=$CIPHER_CENSUS_LEDGER/$(tr -cd 'A-Za-z' <<<"$client")
+    mkdir -p "$dir/sweeps"
+    printf '{"client":"%s"}\n' "$client" >"$dir/client.json"
+    echo "$grants" >"$dir/sweeps/$(find "$dir/sweeps" -type f | wc -l | tr -d ' ').json" ;;
+  progress)
+    mkdir -p "$out"
+    echo "progress of $client" >"$out/progress.md" ;;
+  *) echo "stub census: unexpected: $command" >&2; exit 2 ;;
+esac
+STUB
+chmod +x "$tmp/census"
+
+mkdir -p "$tmp/sweeper/bin" "$tmp/sweeper/workbench" "$tmp/state" "$tmp/stages"
+echo 'stub CA' >"$tmp/sweeper/workbench-ca.crt"
+cat >"$tmp/sweeper/bin/tar" <<'STUB'
+#!/usr/bin/env bash
+# The sweeper's tar is GNU's; this machine's may not know its --warning. Once
+# it has unpacked what make sweep sends, the stub census loses its ELF line,
+# and sweep-run reads the sweeper's mounts from the temporary directory.
+set -euo pipefail
+args=()
+for a in "$@"; do case $a in --warning=*) ;; *) args+=("$a") ;; esac; done
+PATH=${PATH#*:} tar "${args[@]}"
+work=$SWEEPER/work
+if [ -f "$work/census" ]; then
+  sed 1d "$work/census" >"$work/new" && cat "$work/new" >"$work/census"
+  sed "s#/workbench/#$SWEEPER/workbench/#g; s#/usr/local/share/ca-certificates/#$SWEEPER/#" \
+    "$work/sweep-run" >"$work/new" && cat "$work/new" >"$work/sweep-run"
+  rm "$work/new"
+fi
+STUB
+cat >"$tmp/compose" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  "ps --status running --services") echo sweeper; exit 0 ;;
+  "--progress quiet run --rm --no-deps -T stage-store "*) shift 7; cd "$STAGES"; exec "$@" ;;
+  "exec -T sweeper "*) shift 3 ;;
+  # A host's collector: the census make sweep was given.
+  "exec -T "*" sha256sum /usr/local/bin/census")
+    if command -v sha256sum >/dev/null; then sha256sum "$CENSUS"; else shasum -a 256 "$CENSUS"; fi
+    exit 0 ;;
+  *) echo "stub compose: unexpected: $*" >&2; exit 2 ;;
+esac
+args=()
+for a in "$@"; do
+  a=${a//\/var\/lib\/census-sweep/$SWEEPER/work}
+  args+=("${a//\/usr\/local\/bin\/census/$SWEEPER/bin/census}")
+done
+PATH="$SWEEPER/bin:$PATH" "${args[@]}"
+STUB
+chmod +x "$tmp/sweeper/bin/tar" "$tmp/compose"
+export STUB=$tmp/state SWEEPER=$tmp/sweeper STAGES=$tmp/stages CENSUS=$tmp/census
+printf -- '-----BEGIN CIPHER-CENSUS LICENSE-----\nstub\n' >"$tmp/license.lic"
+
+# The fixture workbench -----------------------------------------------------
+
+wb=$tmp/workbench
+mkdir -p "$wb/sweeper"
+cp "$root/Makefile" "$wb/"
+cp -R "$root/scripts" "$wb/scripts"
+cp "$root/sweeper/sweep-run" "$wb/sweeper/"
+for manifest in "$root"/clients/*/MANIFEST.md; do
+  client=$(basename "$(dirname "$manifest")")
+  mkdir -p "$wb/clients/$client"
+  cp "$manifest" "$wb/clients/$client/"
+  cp -R "$root/clients/$client/sweeps" "$wb/clients/$client/"
+done
+
+# sweep CLIENT: `make sweep CLIENT=CLIENT` in the fixture workbench, its output
+# in $tmp/log and the directory of its reports in $run.
+sweep() {
+  make --no-print-directory -C "$wb" sweep CLIENT="$1" COMPOSE="$tmp/compose" \
+    CENSUS_BIN="$tmp/census" CENSUS_LICENSE="$tmp/license.lic" >"$tmp/log" 2>&1 || fail "make sweep CLIENT=$1 failed"
+  run=$wb/$(sed -n 's/^== .*: reports in \(.*\)\/, ledger in .*/\1/p' "$tmp/log")
+  [ ! -e "$SWEEPER/work" ] || fail "make sweep left its directory in the sweeper, where the licence was"
+}
+# repositories FILE...: the codebases the FILEs' grants name, as <client>/<repo>.
+repositories() { sed -n 's#.*repository: https://forge\.larkspur\.test/\(.*\)\.git$#\1#p' "$@" | sort; }
+# unplanted CLIENT: CLIENT's unplanted codebases, as pinned, the same way.
+unplanted() { awk -v c="$1" '$1 == c { print $1 "/" $2 }' "$root/clients/unplanted-codebases" | sort; }
+ledger_sweeps() { find "$wb/census-out/ledger" -path '*/sweeps/*' -type f; }
+count() { wc -l | tr -d ' '; }
+
+# Each client, at baseline --------------------------------------------------
+
+swept=0
+for manifest in "$wb"/clients/*/MANIFEST.md; do
+  client=$(basename "$(dirname "$manifest")")
+  echo "== make sweep CLIENT=$client sweeps its unplanted codebase apart"
+  own=estate
+  [ "$client" != quillfeather ] || own=minimal
+  sweep "$client"
+  swept=$((swept + 1))
+
+  [ -s "$run/$own/sweep-result.json" ] || fail "$client's own estate ($own.yaml) was not swept"
+  [ -s "$run/unplanted/sweep-result.json" ] || fail "$client's unplanted codebase (unplanted.yaml) was not swept"
+  [ "$(repositories "$run/unplanted/sweep-result.json")" = "$(unplanted "$client")" ] \
+    || fail "$client's unplanted.yaml does not grant its unplanted codebase, and no other: $(repositories "$run/unplanted/sweep-result.json" | xargs)"
+  [ "$(grep -c '^ *- ' "$run/unplanted/sweep-result.json")" -eq "$(unplanted "$client" | count)" ] \
+    || fail "$client's unplanted.yaml grants more than its unplanted codebase"
+  # The refused definition too, which the product never gets to sweep.
+  for definition in "$wb/clients/$client/sweeps/"*.yaml; do
+    [ "$(basename "$definition")" != unplanted.yaml ] || continue
+    [ -z "$(comm -12 <(repositories <(sed 's/ #.*//' "$definition")) <(unplanted "$client"))" ] \
+      || fail "${definition#"$wb/"} grants an unplanted codebase, which belongs in unplanted.yaml"
+  done
+  ok "both are swept, each into its own report, and no other definition grants it"
+
+  [ "$(ledger_sweeps | count)" = "$swept" ] || fail "the ledger holds $(ledger_sweeps | count) sweep(s) after $swept of a client's estate"
+  while IFS= read -r file; do
+    while IFS= read -r repo; do
+      ! repositories "$file" | grep -xF -- "$repo" >/dev/null || fail "the ledger holds a sweep of $repo, an unplanted codebase"
+    done < <(unplanted "$client")
+  done < <(ledger_sweeps)
+  ok "only its own estate is saved to the ledger"
+done
+
+# What is particular to a client --------------------------------------------
+
+echo "== make sweep keeps what each client's sweep needs"
+[ "$(grep -e --discover "$STUB/calls" | cut -d' ' -f2-3)" = "estate.yaml $SWEEPER/work/definitions/estate.yaml" ] \
+  || fail "--discover was not for one estate alone: $(grep -e --discover "$STUB/calls")"
+grep -q 'kubernetes: kubeconfig' "$wb"/census-out/tidewell/*/estate/sweep-result.json || fail "Tidewell's estate has no cluster grant"
+ok "--discover is for Tidewell's cluster grant alone"
+sweep quillfeather
+grep -q 'restrict,command=' "$run/overprivileged.refused.txt" || fail "Quillfeather's over-privileged grant was not refused"
+ok "Quillfeather's over-privileged grant is still refused"
+
+# A client's progress --------------------------------------------------------
+
+echo "== census progress compares only sweeps of the client's own estate"
+[ ! -e "$wb"/census-out/harrow-vale/*-baseline/progress ] || fail "census progress ran after one sweep of harrow-vale's estate"
+echo mid-migration >"$STAGES/harrow-vale"
+sweep harrow-vale
+grep -q '^progress of Harrow & Vale Logistics$' "$run/progress/progress.md" || fail "no progress report after two sweeps of harrow-vale's estate"
+grep -qE "\( *2 sweeps in the ledger\)" "$tmp/log" || fail "census progress did not count two sweeps of harrow-vale"
+ok "two sweeps of harrow-vale's estate are two sweeps in the ledger"

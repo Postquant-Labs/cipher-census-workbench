@@ -51,6 +51,10 @@ jobs:
           fi
           cat "$RUNNER_TEMP/lic.err"
           grep -q 'is not a census licence file' "$RUNNER_TEMP/lic.err"
+      # make sweep, with a stub census: each client's unplanted codebase is
+      # swept apart, and only its own estate is saved to the ledger.
+      - name: make sweep keeps unplanted codebases out of the ledger
+        run: scripts/sweep-test
       # make excerpts, with a stub census and a made-up census-out/: the
       # layout it writes, and what it refuses.
       - name: make excerpts writes the published reports' layout

@@ -202,9 +202,11 @@ Each client's sweep definitions are committed, in
 block: Quillfeather's as the client first hands it over, with the
 over-privileged SSH key (`overprivileged.refused.yaml`), and corrected
 (`minimal.yaml`); Harrow & Vale's and Tidewell's (`estate.yaml`), which
-serve every stage. Keys, tokens and kubeconfigs are referenced by path,
-relative to the definition, and never inlined. To sweep a client with a
-`census` you built yourself, and the licence it runs under:
+serve every stage. Each client's unplanted codebase is in a definition of
+its own (`unplanted.yaml`), swept apart from the client's estate (ADR-0010).
+Keys, tokens and kubeconfigs are referenced by path, relative to the
+definition, and never inlined. To sweep a client with a `census` you built
+yourself, and the licence it runs under:
 
 ```sh
 make up CENSUS_BIN=/path/to/census     # the hosts' collector is that census
@@ -239,17 +241,21 @@ sweeper):
 4. Sweeps each `*.refused.yaml` definition first, without the ledger: the
    product must refuse it before sweeping anything (exit 2) and print the
    minimal `authorized_keys` line, or `make sweep` fails (Q01). Then sweeps
-   every other definition, saved to the ledger, writing the Markdown and HTML
-   reports, the CBOM and the result file; a definition with a Kubernetes
-   grant is swept with `--discover`. For a client with stages (Harrow & Vale,
-   Tidewell), `census progress` then reports over every sweep of the client
-   in the ledger, once it holds two or more.
+   every other definition, writing the Markdown and HTML reports, the CBOM
+   and the result file; a definition with a Kubernetes grant is swept with
+   `--discover`. Each is saved to the ledger except `unplanted.yaml`
+   (`--no-ledger`), so the ledger holds only sweeps of the client's own
+   estate, and its progress never compares different grants. For a client
+   with stages (Harrow & Vale, Tidewell), `census progress` then reports over
+   every sweep of the client in the ledger, once it holds two or more.
 5. Copies everything back to `census-out/` (git-ignored):
    `census-out/<client>/<UTC time>-<stage>/` holds that run's reports, with
    a refused definition's output in `<definition>.refused.txt` and progress
    in `progress/`; `census-out/ledger/` is the ledger, kept between runs, so
    a client's progress spans every sweep of it. Delete `census-out/ledger/`
-   to start a demo with a fresh ledger (`make reset` does not touch it).
+   to start a demo with a fresh ledger (`make reset` does not touch it), and
+   if it holds sweeps from before unplanted codebases were swept apart, which
+   covered them too.
 
 Repositories are swept by URL, through each client's seed-time token, with
 the workbench CA as the grant's `ca_file:`, a private CA the product trusts
@@ -269,9 +275,9 @@ report renamed or moved is still refused; progress reports have no excerpt
 mode and pass. Nothing in CI runs the product; CI checks only that
 `make sweep` without `CENSUS_BIN` fails, naming it, and that with a Linux
 binary but without a licence, or with a file that is not one, it fails
-naming `CENSUS_LICENSE`; and `make excerpts` the same way, and with a stub
-`census` (`scripts/excerpts-test`, which needs neither the product nor
-Docker).
+naming `CENSUS_LICENSE`; `make excerpts` without `CENSUS_BIN`, the same way;
+and both with a stub `census` (`scripts/sweep-test` and
+`scripts/excerpts-test`, which need neither the product nor Docker).
 
 ### Publishing a sweep's reports
 
@@ -305,10 +311,7 @@ reports/sweep-<n>/quillfeather/baseline/   overprivileged.refused.txt, and minim
   public excerpt. It refuses a run that lacks any file it would publish.
 - `sweep-result.json` is never copied, and nor is an unplanted codebase's
   report: a definition named `unplanted.yaml` is left out, and a run of any
-  other that covers an unplanted codebase is refused. Today each client's
-  definition still covers one, so `make excerpts` refuses all three until
-  they are swept apart
-  ([#66](https://github.com/Postquant-Labs/cipher-census-workbench/issues/66)).
+  other that covers an unplanted codebase is refused (ADR-0010).
 
 The README shows a published report's executive summary only as a script
 copies it, never by hand:
@@ -608,8 +611,10 @@ compose.yaml                   every host and the sweeper, on the `workbench` ne
 Makefile                       up / seed / forge-state / stage / reset / down / check / sweep / excerpts / lint
 sweeper/                       the sweeper image (ordinary tools only), sweep-run and excerpts-run (make sweep's
                                and make excerpts' halves in it)
-clients/<client>/sweeps/       the client's sweep definitions (*.refused.yaml: one the product must refuse)
+clients/<client>/sweeps/       the client's sweep definitions (*.refused.yaml: one the product must refuse;
+                               unplanted.yaml: its unplanted codebase, swept apart)
 scripts/sweep                  sweeps a client with a locally built census (make sweep)
+scripts/sweep-test             proves make sweep with a stub census, without Docker
 scripts/excerpts               renders a sweep's public excerpts into reports/ (make excerpts)
 scripts/excerpts-test          proves make excerpts with a stub census, without Docker
 scripts/census-inputs.sh       checks CENSUS_BIN and CENSUS_LICENSE for make sweep and make excerpts
@@ -771,6 +776,10 @@ or "owed" until then:
   pinned commit is in this repository, and no file in its history or index is
   byte for byte a file from a project's history, renamed or not (with a
   self-test that a committed copy is caught).
+- `make sweep` sweeps each through its client's `sweeps/unplanted.yaml`,
+  apart from the client's own estate and never saved to the ledger. Its
+  report stays in `census-out/` and is never published; the sweep log
+  summarises its findings, unscored (ADR-0010).
 
 To add one (ADR-0008):
 
@@ -783,9 +792,10 @@ To add one (ADR-0008):
    `checks/<client>/unplanted-<repo>.sh` calling
    `prove_unplanted_codebase <client> <repo>` (teach it the project's license
    if it is neither Apache-2.0 nor MIT), add `<repo>` to the client's
-   `grant-repo-token.sh`, credit the project below with its license and a link
-   to the notice, add its notice date to the table above, and mention it in
-   the client's manifest.
+   `grant-repo-token.sh` and grant it in the client's `sweeps/unplanted.yaml`
+   (never in another definition), credit the project below with its license
+   and a link to the notice, add its notice date to the table above, and
+   mention it in the client's manifest.
 
 If its maintainers object, remove all of that; sweep-log rows that mention it
 stay.

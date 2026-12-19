@@ -12,6 +12,9 @@
 # hv-ftp01 is in no grant: the collector on hv-app01 sees it in the
 # system-wide known_hosts (H10), so the product reports it as a discovered
 # target and never touches it.
+#
+# Harrow & Vale's unplanted codebase is not granted here: it is swept apart,
+# through unplanted.yaml (ADR-0010).
 client: Harrow & Vale Logistics
 authorization:
   client: Harrow & Vale Logistics
@@ -29,9 +32,6 @@ grants:
     token_file: repo-token
     ca_file: workbench-ca.crt
   - repository: https://forge.larkspur.test/harrow-vale/portal.git # H07, H08
-    token_file: repo-token
-    ca_file: workbench-ca.crt
-  - repository: https://forge.larkspur.test/harrow-vale/node-oidc-provider.git # unplanted
     token_file: repo-token
     ca_file: workbench-ca.crt
   - ssh: hv-app01 # H01, H02, H04, H10, H12

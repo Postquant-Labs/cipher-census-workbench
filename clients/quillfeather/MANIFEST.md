@@ -13,7 +13,7 @@ Quillfeather Florist is a fictional small business with one web host and one sho
 
 ## Unplanted codebase
 
-The JWT library Quillfeather's shop relies on is [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt) (Python, MIT), on the forge as `quillfeather/pyjwt`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (the RS*, PS*, ES* (ES256K among them) and EdDSA JWT algorithms and HMAC, through the cryptography package imported inside a `try/except ModuleNotFoundError` guard; RSA, EC and Ed25519 test key files), and are not listed here. It is swept through the same repository token, and does not change, as Quillfeather has one stage.
+The JWT library Quillfeather's shop relies on is [jpadilla/pyjwt](https://github.com/jpadilla/pyjwt) (Python, MIT), on the forge as `quillfeather/pyjwt`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (the RS*, PS*, ES* (ES256K among them) and EdDSA JWT algorithms and HMAC, through the cryptography package imported inside a `try/except ModuleNotFoundError` guard; RSA, EC and Ed25519 test key files), and are not listed here. It is swept through the same repository token, apart from the client's own estate (`sweeps/unplanted.yaml`, ADR-0010), and does not change, as Quillfeather has one stage.
 
 ## Planted problems
 

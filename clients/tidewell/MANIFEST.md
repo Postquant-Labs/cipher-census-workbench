@@ -80,7 +80,7 @@ Two certificates the sweeper can reach stay new on every bring-up: one must name
 
 ## Unplanted codebase
 
-Tidewell's SSO, in front of its cluster, is [dexidp/dex](https://github.com/dexidp/dex) (Go, Apache-2.0), on the forge as `tidewell/dex`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, go-jose in `go.mod`), and are not listed here. It is swept through the same repository token, and does not change between stages.
+Tidewell's SSO, in front of its cluster, is [dexidp/dex](https://github.com/dexidp/dex) (Go, Apache-2.0), on the forge as `tidewell/dex`, unmodified, at the commit `clients/unplanted-codebases` pins. Nothing is planted in it: its findings are real (RSA and ECDSA key generation, RS256 as the default signing algorithm, key files, DH parameters, go-jose in `go.mod`), and are not listed here. It is swept through the same repository token, apart from the client's own estate (`sweeps/unplanted.yaml`, ADR-0010), and does not change between stages.
 
 ## Self-checks
 

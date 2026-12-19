@@ -10,6 +10,9 @@
 # repo-token (its seed-time repository token, from
 # /workbench/repo-tokens/quillfeather) and workbench-ca.crt (the workbench CA,
 # which signed the forge's certificate). Nothing secret is in this file.
+#
+# Quillfeather's unplanted codebase is not granted here: it is swept apart,
+# through unplanted.yaml (ADR-0010).
 client: Quillfeather Florist
 authorization:
   client: Quillfeather Florist

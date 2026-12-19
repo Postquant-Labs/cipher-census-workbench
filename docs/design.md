@@ -35,6 +35,8 @@ These are fetched by a script, pinned to a commit SHA (`clients/unplanted-codeba
 - **panva/node-oidc-provider** (Node, MIT), `harrow-vale/node-oidc-provider` on the forge, owned by Harrow & Vale Logistics as the login for its customer portal: RS*, ES256, EdDSA and ECDH-ES. Its ML-DSA code is a post-quantum negative control.
 - **jpadilla/pyjwt** (Python, MIT), `quillfeather/pyjwt` on the forge, owned by Quillfeather Florist as its shop's JWT library: RS*, PS*, ES* (ES256K among them), EdDSA and HMAC through the cryptography package, imported inside a guard, and RSA, EC and Ed25519 test key files.
 
+Each is swept apart from its client's own estate, through `clients/<client>/sweeps/unplanted.yaml`, and never saved to the ledger. Its report is not published; the sweep log summarises its findings, which are not scored (ADR-0010).
+
 ## Running it
 
 - Bring-up is local and one command: `make up`, `make stage CLIENT=<name> STAGE=<stage>`, `make reset`, `make down`. The only prerequisite is Docker. Tidewell's cluster also needs `kind` and `kubectl`, but nothing is installed for them: `make up` downloads a pinned, checksummed `kind` into a git-ignored directory in the repository, and `kubectl` runs inside the cluster's node and in the sweeper.
@@ -43,7 +45,7 @@ These are fetched by a script, pinned to a commit SHA (`clients/unplanted-codeba
   - For repos, a stage is commits pushed to the forge in order.
   - For the cluster and hosts, a stage is re-applied config.
   - `make reset` returns everything to `baseline` and empties the forge. A demo run starts with a fresh ledger directory: `make sweep` keeps the ledger between sweeps in the git-ignored `census-out/ledger/`, which the presenter deletes to start one.
-- Sweeps run from the **sweeper**, a container on the workbench's network: `make sweep` copies a locally built licensed binary in and sweeps each client's committed sweep definitions (`clients/<client>/sweeps/`).
+- Sweeps run from the **sweeper**, a container on the workbench's network: `make sweep` copies a locally built licensed binary in and sweeps each client's committed sweep definitions (`clients/<client>/sweeps/`), its own estate apart from its unplanted codebase.
   - Hostnames use the `.test` domain and resolve inside that network.
   - Nothing on the presenter's machine is edited.
 - All throwaway keys and certificates are committed (ADR-0002).
@@ -52,7 +54,7 @@ These are fetched by a script, pinned to a commit SHA (`clients/unplanted-codeba
 ## Demos and published reports
 
 - Live demos are run by the presenter. Licensees can also run the workbench to evaluate the product.
-- Published reports are committed to this repo. They show findings, the CBOM, the ledger and trends in full, but only a sample of the fix recipes (ADR-0003). This needs a product render mode, which the product tracks privately.
+- Published reports are committed to this repo. They show findings, the CBOM, the ledger and trends in full, but only a sample of the fix recipes (ADR-0003). This needs a product render mode, which the product tracks privately. They cover each client's own estate, never an unplanted codebase (ADR-0010).
 - A false-positive demo will be chosen after the first real sweep, from a finding the product actually reports.
 
 ## License

@@ -6,6 +6,8 @@ Every published sweep of the workbench with the licensed product, gaps included 
 
 Anything in an unplanted codebase that looks like a real vulnerability is never described here: a row says only that a finding was withheld under ADR-0008, until the project fixes it or 90 days pass.
 
+From sweep 2 on, each client's unplanted codebase is swept separately from its own estate (ADR-0010). Its findings are summarised here, under each sweep's "Unplanted codebases (not scored)", and are not in the published reports.
+
 Only counts and detection values are published here. The reports themselves stay out of the repository until the product can render a public excerpt (ADR-0003).
 
 | Sweep | Date (UTC) | Product | Workbench commit | Quillfeather | Harrow & Vale | Tidewell | Product gaps |

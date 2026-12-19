@@ -15,10 +15,12 @@
 #    (clients/<client>/sweeps/*.yaml) and the ledger (census-out/ledger/, if
 #    there is one) into the sweeper, and runs sweeper/sweep-run there: it
 #    sweeps each definition, the ones named *.refused.yaml first, which the
-#    product must refuse; for a client with stages it then runs
-#    `census progress`. The licence is removed from the sweeper as soon as the
-#    sweep ends, whether or not it succeeded, and never comes back with the
-#    reports.
+#    product must refuse. The others are saved to the ledger, except
+#    unplanted.yaml: the client's unplanted codebase is swept apart from its
+#    own estate (docs/adr/0010-unplanted-codebases-are-swept-apart.md). For a
+#    client with stages it then runs `census progress`. The licence is removed
+#    from the sweeper as soon as the sweep ends, whether or not it succeeded,
+#    and never comes back with the reports.
 # 3. Copies the reports back to census-out/<client>/<time>-<stage>/, and the
 #    ledger, with this sweep added, back to census-out/ledger/.
 #    census-out/ is git-ignored: reports stay out of the repository

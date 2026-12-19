@@ -22,8 +22,11 @@
 #   product must refuse it (exit 2) and print the minimal authorized_keys line
 #   (Quillfeather's over-privileged key, Q01). Its output is kept in
 #   out/<definition>.refused.txt. One that is not refused fails the run.
-# - Sweeps every other definition into out/<definition>/, saved to the
-#   ledger, with --discover when it has a Kubernetes grant.
+# - Sweeps every other definition into out/<definition>/, with --discover when
+#   it has a Kubernetes grant, and saves it to the ledger, unless it is
+#   unplanted.yaml: the client's unplanted codebase is swept apart from its
+#   own estate, without the ledger, so that census progress compares only
+#   sweeps that cover the same grants (ADR-0010).
 # - With STAGED=1 (a client with stages), runs `census progress` over the
 #   client's sweeps in the ledger, into out/progress/, once the ledger holds
 #   two of them or more (as census progress requires).
@@ -74,10 +77,11 @@ done
 for def in "$defs"/*.yaml; do
   case $def in *.refused.yaml) continue ;; esac
   base=$(basename "$def" .yaml)
-  discover=()
-  grep -q '^ *- kubernetes:' "$def" && discover=(--discover)
-  echo "== $base: census sweep${discover[*]:+ ${discover[*]}}"
-  census sweep "$def" "${discover[@]}" --format html,cbom --out "out/$base"
+  args=(--format html,cbom --out "out/$base")
+  grep -q '^ *- kubernetes:' "$def" && args=(--discover "${args[@]}")
+  [ "$base" = unplanted ] && args=(--no-ledger "${args[@]}")
+  echo "== $base: census sweep ${args[*]}"
+  census sweep "$def" "${args[@]}"
 done
 
 if [ "$staged" = 1 ]; then

@@ -18,6 +18,9 @@
 # Ingress has no TLS and the cluster grant does not probe it: the TLS grant
 # names it. legacy-billing.tidewell.test is in no grant: the product reports
 # it from the ingress certificate's SAN (T09) and never touches it.
+#
+# Tidewell's unplanted codebase is not granted here: it is swept apart,
+# through unplanted.yaml (ADR-0010).
 client: Tidewell Scheduling
 authorization:
   client: Tidewell Scheduling
@@ -32,8 +35,5 @@ grants:
     token_file: repo-token
     ca_file: workbench-ca.crt
   - repository: https://forge.larkspur.test/tidewell/notify-svc.git # T02, T08, T12, T17, T18
-    token_file: repo-token
-    ca_file: workbench-ca.crt
-  - repository: https://forge.larkspur.test/tidewell/dex.git # unplanted
     token_file: repo-token
     ca_file: workbench-ca.crt

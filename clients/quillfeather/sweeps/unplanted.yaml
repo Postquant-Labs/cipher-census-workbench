@@ -1,0 +1,17 @@
+# The sweep definition of Quillfeather Florist's unplanted codebase,
+# pyjwt (its shop's JWT library), swept apart from the client's own
+# estate (minimal.yaml): `make sweep CLIENT=quillfeather
+# CENSUS_BIN=<path>` sweeps both, but never saves this one to the ledger, and
+# its report is never published (ADR-0010).
+#
+# Paths are relative to this file; `make sweep` puts the grant files beside
+# it in the sweeper (see minimal.yaml). Nothing secret is in this file.
+client: Quillfeather Florist
+authorization:
+  client: Quillfeather Florist
+  authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
+  reference: cipher-census-workbench
+grants:
+  - repository: https://forge.larkspur.test/quillfeather/pyjwt.git # unplanted
+    token_file: repo-token
+    ca_file: workbench-ca.crt
