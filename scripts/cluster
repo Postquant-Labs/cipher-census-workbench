@@ -171,6 +171,12 @@ recorded_stage() {
 # sidecars of the revision their namespaces are now labelled for. Last, it
 # removes the istiod revisions the stage does not run, once no Pod is left
 # on them (prune_mesh).
+#
+# Server-side apply removes no object a stage no longer lists, so the mesh's
+# PeerAuthentications (T16), the one kind of object a stage adds and a later
+# one may not have, are the stage's alone: applying it removes every other
+# (prune_peer_authentications), and make reset, back to baseline, which has
+# none, removes notify's STRICT one.
 stage() {
   local stage=$1
   compgen -G "$dir/stages/$stage/*.yaml" >/dev/null \
@@ -179,8 +185,27 @@ stage() {
     || die "tidewell's cluster has no images for $stage ($dir/stages/$stage/images)"
   mesh "$stage"
   manifests "$dir/stages/$stage"/*.yaml | apply tidewell-stage
+  prune_peer_authentications "$stage"
   build_images "$stage"
   prune_mesh "$stage"
+}
+
+# prune_peer_authentications STAGE: deletes every PeerAuthentication in the
+# cluster that STAGE's configuration (clients/tidewell/cluster/stages/<stage>/,
+# already applied) does not list, so the mesh's peer authentication is
+# exactly the stage's (T16).
+prune_peer_authentications() {
+  local want have pa
+  want=$(manifests "$dir/stages/$1"/*.yaml \
+           | kubectl get -f - --no-headers -o custom-columns=KIND:.kind,NS:.metadata.namespace,NAME:.metadata.name \
+           | awk '$1 == "PeerAuthentication" { print $2 "/" $3 }')
+  have=$(kubectl get peerauthentications.security.istio.io --all-namespaces \
+           -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}')
+  for pa in $have; do
+    grep -qxF "$pa" <<<"$want" && continue
+    kubectl -n "${pa%%/*}" delete peerauthentications.security.istio.io "${pa#*/}" --ignore-not-found >/dev/null
+    say "removed PeerAuthentication $pa, which $1 does not have"
+  done
 }
 
 # forge_seed ARGS...: runs forge-seed ARGS... in the forge.
@@ -444,7 +469,7 @@ wait_ready() {
   say "waiting for the workloads, the ingress certificate and the Ingresses' status"
   kubectl wait --for=condition=Ready clusterissuer/tidewell-ca --timeout=120s
   kubectl -n booking wait --for=condition=Ready certificate/app-tls --timeout=120s
-  for d in booking/booking-api notify/notify-svc edge/pq-edge; do
+  for d in booking/booking-api notify/notify-svc edge/pq-edge workbench-probe/plaintext-probe; do
     kubectl -n "${d%/*}" rollout status "deployment/${d#*/}" --timeout=300s
   done
   # cert-manager kept the committed certificate: issuing a new one would

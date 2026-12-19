@@ -24,7 +24,7 @@ authorization:
   authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench
   reference: cipher-census-workbench
 grants:
-  - kubernetes: kubeconfig # T01, T02, T03, T04, T05, T06, T09, T11, T12, T13, T15
+  - kubernetes: kubeconfig # T01, T02, T03, T04, T05, T06, T09, T11, T12, T13, T15, T16
     name: cluster
   - tls_endpoints:
       - host: pq.tidewell.test # T10

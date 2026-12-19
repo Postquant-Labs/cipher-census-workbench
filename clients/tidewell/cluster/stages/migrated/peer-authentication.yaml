@@ -1,0 +1,14 @@
+# Tidewell's cluster at migrated: the mesh's peer authentication
+# (applied as ingress-nginx.yaml is; see stages/baseline/ingress-nginx.yaml).
+#
+# T16: as at mid-migration (see there). notify is STRICT, so notify-svc's
+# sidecar refuses plaintext; booking stays PERMISSIVE, for ingress-nginx,
+# outside the mesh, so T16 is still present for booking-api.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: notify
+spec:
+  mtls:
+    mode: STRICT

@@ -428,12 +428,23 @@ and fails if its node, its network or its admin kubeconfig is left.
   namespace's revision (`remesh`), then removes the revisions the stage does
   not run (`prune_mesh`), so `make reset` brings back 1.31.5 alone. Istio's
   CA is loaded from a committed key before any istiod starts (see the keys'
-  README), so every revision issues under the same root.
-- **The self-checks' own account.** T14's self-check must read the sidecars'
-  Envoy statistics with `kubectl exec`, which the grant may not do. So the
-  cluster has a service account of the workbench's,
+  README), so every revision issues under the same root. The mesh's peer
+  authentication is the stage's too (`stages/<stage>/peer-authentication.yaml`,
+  T16): none at `baseline`, so Istio's default, `PERMISSIVE`, then `STRICT`
+  for `notify`. Server-side apply removes nothing a stage stops listing, so
+  applying a stage deletes every PeerAuthentication it does not list
+  (`prune_peer_authentications`), and `make reset` removes `notify`'s.
+- **The self-checks' own account.** T14's and T16's self-checks must read the
+  sidecars' Envoy statistics with `kubectl exec`, which the grant may not do,
+  and T16's must send plaintext from a Pod outside the mesh. So the cluster
+  has a service account of the workbench's,
   `kube-system/workbench-self-check`, that may only read Pods and exec into
-  them in `booking` and `notify` (`clients/tidewell/cluster/base/self-check.yaml`).
+  them in `booking`, `notify` and `workbench-probe`
+  (`clients/tidewell/cluster/base/self-check.yaml`). `workbench-probe` holds
+  the workbench's plaintext probe, an unmeshed Pod that only sleeps, with no
+  service-account token: exec into it reaches nothing a Pod outside the mesh
+  could not, where exec into an existing unmeshed container, such as
+  ingress-nginx's, would reach that container's token.
   `make check` mints it an hour's token (`scripts/cluster self-check-token`)
   and hands it to the self-checks in their environment only
   (`self_check_kubectl`, `checks/lib.sh`, writes it only to a temporary

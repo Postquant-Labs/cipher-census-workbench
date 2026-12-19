@@ -1,0 +1,10 @@
+# Tidewell's cluster at baseline: the mesh's peer authentication, none.
+#
+# T16: no PeerAuthentication, so every meshed workload is under Istio's
+# default, PERMISSIVE: its sidecar takes the mesh's mTLS, and passes on
+# plaintext from anything outside the mesh too. A later stage makes notify
+# STRICT (stages/mid-migration/).
+#
+# The stage's PeerAuthentications are every one in the cluster: applying the
+# stage removes any other (scripts/cluster, prune_peer_authentications), so
+# make reset, back to baseline, removes the later stages'.

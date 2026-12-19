@@ -1,0 +1,24 @@
+# Tidewell's cluster at mid-migration: the mesh's peer authentication
+# (applied as ingress-nginx.yaml is; see stages/baseline/ingress-nginx.yaml).
+#
+# T16: notify-svc takes only the mesh's mTLS. Under Istio's default,
+# PERMISSIVE, which baseline leaves on (it has no PeerAuthentication), its
+# sidecar also passes on plaintext from anything outside the mesh. STRICT,
+# for the whole notify namespace, refuses that: everything that calls
+# notify-svc, booking-api, is in the mesh.
+#
+# booking stays PERMISSIVE: its ingress, ingress-nginx, is outside the mesh
+# and reaches booking-api in plaintext, so STRICT there would cut
+# app.tidewell.test off from it.
+#
+# The stage's PeerAuthentications are every one in the cluster: applying the
+# stage removes any other (scripts/cluster, prune_peer_authentications), so
+# make reset, back to baseline, removes this one.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: notify
+spec:
+  mtls:
+    mode: STRICT

@@ -1,8 +1,9 @@
 # The workbench's own account for the self-checks that must look inside a
 # running Pod, which Tidewell's grant may not (it has no pods/exec, and must
-# not). T14's self-check reads the mesh's sidecars' Envoy statistics, which
-# only the sidecar itself serves (`pilot-agent request GET stats`, through
-# `kubectl exec`).
+# not). T14's and T16's self-checks read the mesh's sidecars' Envoy
+# statistics, which only the sidecar itself serves (`pilot-agent request GET
+# stats`, through `kubectl exec`), and T16's sends plaintext from a Pod
+# outside the mesh (below).
 #
 # It is not Tidewell's, and not a grant: no sweep uses it, and the sweeper
 # holds no credential for it. `make check` mints a token for it, valid for an
@@ -14,7 +15,65 @@
 # (checks/tidewell/grant-service-account.sh).
 #
 # It may only list and read Pods, and exec into them, in the mesh's two
-# namespaces, booking and notify.
+# namespaces, booking and notify, and in workbench-probe.
+#
+# workbench-probe holds the workbench's plaintext probe: a Pod outside the
+# mesh, from which T16's self-check sends plaintext to booking-api's and
+# notify-svc's sidecars, as anything outside the mesh would (ingress-nginx
+# does, to booking-api). Its own namespace, never labelled for injection, and
+# its Pod opts out too (sidecar.istio.io/inject: "false"), so it has no
+# sidecar (T14's self-check proves nothing else is injected). It runs
+# pq-edge's pinned nginx image, already in the cluster, for its curl, but
+# only sleeps: it serves nothing. It holds no service-account token
+# (automountServiceAccountToken: false) and runs unprivileged, so exec into
+# it reaches nothing a Pod outside the mesh could not. Exec into an existing
+# unmeshed container would reach more: ingress-nginx's controller holds a
+# token that reads every Secret.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workbench-probe # the workbench's, not Tidewell's
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: plaintext-probe
+  namespace: workbench-probe
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: plaintext-probe
+  namespace: workbench-probe
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: plaintext-probe}
+  template:
+    metadata:
+      labels:
+        app: plaintext-probe
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: plaintext-probe
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 0
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: probe
+          image: nginx:1.29.8-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+          command: [sleep, "2147483647"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -66,6 +125,33 @@ kind: RoleBinding
 metadata:
   name: workbench-self-check
   namespace: notify
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workbench-self-check
+subjects:
+  - kind: ServiceAccount
+    name: workbench-self-check
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workbench-self-check
+  namespace: workbench-probe
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workbench-self-check
+  namespace: workbench-probe
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
