@@ -33,7 +33,7 @@ One named point in a fictional client's migration (such as baseline, mid-migrati
 _Avoid_: Version, scenario, era
 
 **Self-check**:
-A script that proves one planted problem is present using ordinary tools (`openssl`, `ssh`, `git`, `curl`, `ssh-keyscan`, `keytool`, `kubectl`), never the product; run from the sweeper by `make check`. For a problem with an access grant, a self-check also proves that the corrected grant is in place and restricted.
+A script that proves one planted problem is present using ordinary tools (`openssl`, `ssh`, `git`, `curl`, `ssh-keyscan`, `keytool`, `kubectl`, `python3` to run a client's own code), never the product; run from the sweeper by `make check`. For a problem with an access grant, a self-check also proves that the corrected grant is in place and restricted.
 _Avoid_: Test, expected result
 
 **Forge**:

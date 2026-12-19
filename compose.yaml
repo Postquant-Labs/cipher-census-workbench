@@ -14,7 +14,10 @@
 # - Each client's access grants (clients/<client>/throwaway-keys/grants/) are
 #   mounted read-only into the sweeper at /workbench/grants/<client>/. Only the
 #   grants: the sweeper gets what a client hands over, not the manifests or the
-#   hosts' own keys.
+#   hosts' own keys. The exceptions are throwaway keys a self-check needs and
+#   no grant reaches, each mounted read-only for that check alone: a vendor's
+#   keystore (/workbench/vendor-keys/, H12) and a codebase's signing key
+#   (/workbench/client-keys/, Q09). No sweep reads them.
 # - The forge holds the clients' codebases (clients/<client>/codebases/), one
 #   organization per client, and is seeded by `make up` (forge/forge-seed).
 #   It serves them over HTTPS only, at https://forge.larkspur.test, with a
@@ -71,6 +74,10 @@ services:
       # The vendor's keystore installed on hv-app01 (H12), which its self-check
       # lists with keytool; hv-app01's healthcheck proves its copy is this one.
       - ./clients/harrow-vale/throwaway-keys/tallowquill:/workbench/vendor-keys/harrow-vale/tallowquill:ro
+      # Quillfeather's shop's order-status link key (Q09): its self-check runs
+      # the shop's own code with it to sign a link, and verifies the signature
+      # against the committed public key with openssl.
+      - ./clients/quillfeather/throwaway-keys/shop:/workbench/client-keys/quillfeather/shop:ro
     depends_on:
       qf-web01:
         condition: service_healthy

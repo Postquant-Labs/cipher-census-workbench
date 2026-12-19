@@ -8,3 +8,5 @@ census-out/
 # census licence files (make sweep CENSUS_LICENSE=<path>): the licensee's own,
 # never committed.
 *.lic
+# Python bytecode, written when the shop codebase is run locally.
+__pycache__/

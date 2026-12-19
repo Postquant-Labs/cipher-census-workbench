@@ -39,8 +39,8 @@ two product gaps in Tidewell: T01 at every stage and T11 at `baseline` and
 `mid-migration`. Open product gaps:
 [`label:product-gap is:open`](https://github.com/Postquant-Labs/cipher-census-workbench/issues?q=is%3Aissue%20is%3Aopen%20label%3Aproduct-gap).
 
-Not yet swept: 9 planted problems were added after sweep 1 (H11, H12, H13,
-Q06, Q07, Q08, T12, T13 and T15), and are `unknown` in their manifests until a
+Not yet swept: 10 planted problems were added after sweep 1 (H11, H12, H13,
+Q06, Q07, Q08, Q09, T12, T13 and T15), and are `unknown` in their manifests until a
 published sweep includes them. The score above does not cover them.
 
 ## What the product gives a licensee
@@ -76,7 +76,7 @@ Only `make sweep` runs it, with a `census` a licensee built (see "Sweeping
 with the product"); CI never does. Every planted problem is proved by a
 **self-check** that
 uses ordinary tools (`openssl`, `ssh`, `ssh-keyscan`, `keytool`, `git`,
-`curl` and `kubectl`).
+`curl`, `kubectl`, and `python3` to run a client's own code).
 
 - Terms: [`GLOSSARY.md`](GLOSSARY.md)
 - Design: [`docs/design.md`](docs/design.md) and decisions in [`docs/adr/`](docs/adr/)
@@ -367,7 +367,7 @@ healthcheck is what ties the endpoint to the unvalidated build.
 
 | Client | Codebase on the forge | Planted problems |
 |---|---|---|
-| Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05, Q06, Q07, Q08 |
+| Quillfeather Florist | `quillfeather/shop` (Python) | Q04, Q05, Q06, Q07, Q08, Q09 |
 | Harrow & Vale Logistics | `harrow-vale/dispatch` (Java), staged | H06, H09 |
 | Harrow & Vale Logistics | `harrow-vale/portal` (C#), staged | H07, H08 |
 | Tidewell Scheduling | `tidewell/booking-api` (Node), staged | T01, T07, T13, T15 (T11 is in its image) |
@@ -641,7 +641,8 @@ token's doing. To add a codebase:
 2. Write the self-checks: clone it with `clone_codebase <client> <repo> DIR`
    (`checks/lib.sh`), which uses only the client's token, and prove the
    planted problem at the place the manifest names (`python_function` prints
-   one Python function with line numbers).
+   one Python function with line numbers; `line_at` pins one line, so the
+   finding's place does not move).
 3. Add the client's grant check, `checks/<client>/grant-repo-token.sh`,
    calling `prove_repo_token_grant <client> <repo>...` with every one of its
    codebases: the token clones each and lists only those repositories, and is

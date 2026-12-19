@@ -5,12 +5,15 @@
 #
 # Debian 13 for OpenSSH 10, whose client can negotiate mlkem768x25519-sha256
 # (H01), and OpenSSL 3.5, whose client can offer X25519MLKEM768 (T04, T10).
-# The JRE is there for keytool (H04). Built with the repo root as context.
+# The JRE is there for keytool (H04), and Python 3 with the cryptography
+# package to run the shop's own code, which signs an order-status link for the
+# Q09 self-check to verify with openssl. Built with the repo root as context.
 FROM debian:13.7-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       bash ca-certificates curl git jq openjdk-21-jre-headless openssh-client openssl \
+      python3 python3-cryptography \
  && rm -rf /var/lib/apt/lists/*
 
 # kubectl, for Tidewell's cluster (its grant is a kubeconfig, mounted at
