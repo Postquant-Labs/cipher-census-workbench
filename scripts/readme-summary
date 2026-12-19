@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# readme-summary: copies a published report's executive summary into the
+# README, so that nobody does it by hand.
+#
+#   scripts/readme-summary REPORT   copy REPORT's summary into the README
+#   scripts/readme-summary --check  self-test, then compare the README with
+#                                   the report it names (make lint)
+#
+# REPORT is a tracked report.md under reports/. Its executive summary is the
+# body of its "Executive summary" section, verbatim: the headline counts, the
+# severity table and the top risks. A report without all three is refused, so
+# a change in the product's reports is noticed rather than half copied.
+#
+# In the README the summary stands between two marker comments, each naming
+# the report. Copying again, from that report or another, replaces what is
+# between them; the first time, when the README has none, they go at the end
+# of its "Score" section. A README with no markers passes the check: it shows
+# no report's summary.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+export LC_ALL=C GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+unset GIT_DIR GIT_WORK_TREE
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# The markers: "<!-- executive-summary start: REPORT -->", and the same with
+# "end". Anything else that starts like one is malformed.
+MARKER='<!-- executive-summary'
+
+# summary_of REPORT-FILE: prints its executive summary, without the blank
+# lines around it. Says what is missing, and fails, if it is not whole.
+summary_of() {
+  awk '
+    /^```/ { fence = !fence }
+    !fence && /^#+ / {
+      level = index($0, " ") - 1
+      if (inside && level <= top) inside = 0
+      if (!seen && tolower($0) ~ /^#+ +executive summary *$/) { seen = inside = 1; top = level; next }
+    }
+    !inside { next }
+    /[^ \t]/ { last = n + 1; if (!first) first = n + 1 }
+    { line[++n] = $0 }
+    tolower($0) ~ /top risks/ { risks = n; next }
+    /^\|/ && tolower($0) ~ /severity/ { table = 1 }
+    /^\|.*[0-9]/ && table { rows = 1 }
+    !/^\|/ && /[0-9]/ && !risks { counts = 1 }
+    risks && /[^ \t]/ { listed = 1 }
+    END {
+      if (!seen) missing = "\"Executive summary\" section"
+      else if (!counts) missing = "headline counts in its executive summary"
+      else if (!rows) missing = "severity table in its executive summary"
+      else if (!listed) missing = "top risks in its executive summary"
+      if (missing) { print "has no " missing > "/dev/stderr"; exit 1 }
+      for (i = first; i <= last; i++) print line[i]
+    }' "$1"
+}
+
+# block REPO REPORT: prints the README's markers for REPORT, with its summary
+# between them. REPORT must be a published report: tracked, under reports/.
+block() {
+  [[ $2 =~ ^reports/([A-Za-z0-9_-]+/)+report\.md$ ]] \
+    || { echo "$2 is not a published report (reports/sweep-<n>/<client>/<stage>/report.md)" >&2; return 1; }
+  git -C "$1" ls-files --error-unmatch -- "$2" >/dev/null 2>&1 && [ -f "$1/$2" ] \
+    || { echo "$2 is not tracked: the README shows only a report in the repository (git add it first)" >&2; return 1; }
+  summary_of "$1/$2" >"$tmp/summary" 2>"$tmp/why" || { echo "$2 $(cat "$tmp/why")" >&2; return 1; }
+  printf '%s start: %s -->\n\n' "$MARKER" "$2"
+  cat "$tmp/summary"
+  printf '\n%s end: %s -->\n' "$MARKER" "$2"
+}
+
+# shown REPO: prints the report REPO's README names, nothing if it has no
+# markers, and fails if its markers are not one matching pair.
+shown() {
+  local markers start end
+  markers=$(grep -F "$MARKER" "$1/README.md") || return 0
+  start=$(sed -n "1s/^$MARKER start: \\([^ ]*\\) -->\$/\\1/p" <<<"$markers")
+  end=$(sed -n "2s/^$MARKER end: \\([^ ]*\\) -->\$/\\1/p" <<<"$markers")
+  if [ "$(wc -l <<<"$markers")" -ne 2 ] || [ -z "$start" ] || [ "$start" != "$end" ]; then
+    printf "README.md's executive-summary markers are not one pair naming one report:\n%s\n" "$markers" >&2
+    return 1
+  fi
+  echo "$start"
+}
+
+# with_summary REPO REPORT: prints REPO's README with REPORT's summary in it.
+with_summary() {
+  local now
+  now=$(shown "$1") || return 1
+  block "$1" "$2" >"$tmp/block" || return 1
+  awk -v block="$tmp/block" -v marker="$MARKER" -v replace="${now:+1}" '
+    function put(   l) { while ((getline l < block) > 0) print l; done = 1 }
+    replace && index($0, marker " start: ") == 1 { put(); skip = 1 }
+    replace && index($0, marker " end: ") == 1 { skip = 0; next }
+    skip { next }
+    !replace && score && !done && /^## / { put(); print "" }
+    /^## Score *$/ { score = 1 }
+    { print }
+    END {
+      if (!done && !replace && score) { print ""; put() }
+      if (!done) { print "README.md has no \"## Score\" section to put the summary in" > "/dev/stderr"; exit 1 }
+    }' "$1/README.md"
+}
+
+# update REPO REPORT: writes the README with REPORT's summary.
+update() {
+  with_summary "$1" "$2" >"$tmp/README.md" || return 1
+  cat "$tmp/README.md" >"$1/README.md"
+}
+
+# check REPO: fails, saying how, if the README is not what update would write.
+check() {
+  local report
+  report=$(shown "$1") || return 1
+  [ -n "$report" ] || return 0
+  with_summary "$1" "$report" >"$tmp/README.md" || return 1
+  diff -u "$1/README.md" "$tmp/README.md" >"$tmp/diff" && return 0
+  printf "README.md's executive summary is not %s's; copy it with scripts/readme-summary %s:\n" "$report" "$report" >&2
+  cat "$tmp/diff" >&2
+  return 1
+}
+
+self_test() {
+  local repo=$tmp/repo report=reports/sweep-1/example/baseline/report.md other=reports/sweep-2/example/baseline/report.md
+  local summary
+  mkdir -p "$repo/$(dirname "$report")" "$repo/$(dirname "$other")"
+  git -C "$repo" init -q
+  # Made up, and written here rather than committed; without the product's
+  # header, so that scripts/secret-scan.sh does not take this for a report.
+  summary='**12 findings** across 3 systems: 4 need action now.
+
+| Severity | Findings |
+|---|---|
+| High | 4 |
+| Low | 8 |
+
+### Top risks
+
+1. An RSA-2048 key \\ & a `classical` handshake.
+2. TLS 1.0.'
+  printf '# Example\n\n## Executive summary\n\n%s\n\n## Findings\n\n| Severity | Finding |\n|---|---|\n| High | 1 |\n' \
+    "$summary" >"$repo/$report"
+  sed 's/12 findings/9 findings/' "$repo/$report" >"$repo/$other"
+  printf '# Example\n\n## Score\n\nThe score.\n\n## After\n\nMore.\n' >"$repo/README.md"
+  cp "$repo/README.md" "$tmp/plain"
+  git -C "$repo" add -A
+
+  # passes WHAT / refuses WHY WHAT: what check makes of the README as it is.
+  passes() { check "$repo" 2>"$tmp/err" || fail "$1 was refused: $(cat "$tmp/err")"; echo "ok: $1 passes"; }
+  refuses() {
+    if check "$repo" 2>"$tmp/err"; then fail "$2 was not caught"; fi
+    grep -qF -- "$1" "$tmp/err" || fail "$2 was refused, but not for that: $(cat "$tmp/err")"
+    echo "ok: $2 is caught"
+  }
+
+  passes "a README without markers"
+  update "$repo" "$report" || fail "the summary was not copied"
+  printf '# Example\n\n## Score\n\nThe score.\n\n<!-- executive-summary start: %s -->\n\n%s\n\n<!-- executive-summary end: %s -->\n\n## After\n\nMore.\n' \
+    "$report" "$summary" "$report" >"$tmp/expected"
+  diff -u "$tmp/expected" "$repo/README.md" >&2 || fail "the summary was not copied verbatim, at the end of the Score section"
+  cp "$repo/README.md" "$tmp/good"
+  passes "a README with the report's own summary"
+
+  sed 's/| High | 4 |/| High | 3 |/' "$tmp/good" >"$repo/README.md"
+  refuses "is not $report's" "a summary edited in the README"
+  update "$repo" "$report"
+  cmp -s "$tmp/good" "$repo/README.md" || fail "copying again did not restore the summary"
+  sed 's/| Low | 8 |/| Low | 7 |/' "$repo/$report" >"$tmp/changed"
+  cp "$repo/$report" "$tmp/report"
+  cp "$tmp/changed" "$repo/$report"
+  refuses "is not $report's" "a summary the report no longer has"
+  cp "$tmp/report" "$repo/$report"
+
+  update "$repo" "$other" || fail "another report's summary was not copied"
+  sed -e "s|$report|$other|" -e 's/12 findings/9 findings/' "$tmp/good" | cmp -s - "$repo/README.md" \
+    || fail "another report's summary did not replace the first"
+  passes "another report's summary, in place of the first"
+
+  sed '/executive-summary end/d' "$tmp/good" >"$repo/README.md"
+  refuses "not one pair" "a missing end marker"
+  sed "s|end: $report|end: $other|" "$tmp/good" >"$repo/README.md"
+  refuses "not one pair" "a pair of markers naming two reports"
+  sed 's/executive-summary start:/executive-summary begin:/' "$tmp/good" >"$repo/README.md"
+  refuses "not one pair" "a misspelt marker"
+  cp "$tmp/good" "$repo/README.md"
+  git -C "$repo" rm -q --cached "$report"
+  refuses "is not tracked" "a report that is not committed"
+  git -C "$repo" add "$report"
+
+  # A report whose summary is not whole is never copied.
+  local part
+  for part in 'Executive summary' '12 findings' 'Severity' 'Top risks'; do
+    grep -vF "$part" "$tmp/report" >"$repo/$report"
+    cp "$tmp/plain" "$repo/README.md"
+    if update "$repo" "$report" 2>"$tmp/err"; then fail "a report without its \"$part\" line was copied"; fi
+    cmp -s "$tmp/plain" "$repo/README.md" || fail "a report without its \"$part\" line changed the README"
+    echo "ok: a report without its \"$part\" line is refused: $(cat "$tmp/err")"
+  done
+}
+
+case ${1-} in
+  --check)
+    [ $# -eq 1 ] || fail "usage: scripts/readme-summary --check"
+    echo "== self-test: the README's executive summary is caught when it is not the report's"
+    self_test
+    echo "== the README's executive summary is its report's, verbatim"
+    check "$root" || fail "the README's executive summary is out of step (above)"
+    report=$(shown "$root")
+    echo "ok: ${report:-the README has no executive summary yet}"
+    ;;
+  reports/*)
+    [ $# -eq 1 ] || fail "usage: scripts/readme-summary REPORT"
+    update "$root" "$1" || fail "the README was not changed (above)"
+    echo "README.md: the executive summary of $1"
+    ;;
+  *) fail "usage: scripts/readme-summary reports/sweep-<n>/<client>/<stage>/report.md | --check" ;;
+esac

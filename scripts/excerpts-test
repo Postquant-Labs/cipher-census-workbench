@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+# excerpts-test: proves `make excerpts` (scripts/excerpts) writes the published
+# reports' layout and nothing else, without the licensed product (CI runs it).
+#
+# It runs `make excerpts` in a fixture workbench in a temporary directory:
+# this repository's Makefile, scripts, sweeper/excerpts-run and the clients'
+# manifests, with made-up sweep
+# definitions and a made-up census-out/. Two things stand in for the rest:
+#
+# - A stub `census`, which renders a one-line "excerpt" of the sweep result it
+#   is given, and records how it was called.
+# - A stub `docker compose`, which runs what it is asked to run in the sweeper
+#   here instead, with the sweeper's /var/lib/census-excerpts in the temporary
+#   directory. So no workbench, and no Docker, is needed.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+export LC_ALL=C
+# Nothing from a make this runs under reaches the fixture's.
+unset MAKEFLAGS MAKELEVEL MFLAGS COMPOSE PROJECT CLIENT STAGE SWEEP CENSUS_BIN CENSUS_LICENSE
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail() { printf 'FAIL: %s\n' "$*" >&2; [ ! -f "$tmp/log" ] || sed 's/^/    /' "$tmp/log" >&2; exit 1; }
+ok() { printf 'ok: %s\n' "$*"; }
+
+# The stubs ----------------------------------------------------------------
+
+# make excerpts takes only a Linux (ELF) census, so the stub starts with a line
+# holding ELF's magic number, which the stub sweeper's tar takes off again.
+{ printf '\177ELF\n'; cat <<'STUB'; } >"$tmp/census"
+#!/usr/bin/env bash
+set -euo pipefail
+[ "${1-}" != --version ] || { echo "census 0.0.0 (stub)"; exit 0; }
+grep -q 'BEGIN CIPHER-CENSUS LICENSE' "$CIPHER_CENSUS_LICENSE" || { echo "stub census: no licence" >&2; exit 3; }
+[ ! -e "$STUB/refuse-licence" ] || exit 3
+[ "$*" != "license status" ] || exit 0
+[ "$1" = report ] || { echo "stub census: unexpected: $*" >&2; exit 2; }
+result=$2; shift 2
+excerpt="" out="" context=none
+while [ $# -gt 0 ]; do
+  case $1 in
+    --excerpt) excerpt=1; shift ;;
+    --out) out=$2; shift 2 ;;
+    --context) context=$(cat "$2"); shift 2 ;;
+    *) echo "stub census: unexpected argument $1" >&2; exit 2 ;;
+  esac
+done
+[ "$(basename "$result")" = sweep-result.json ] && [ -n "$out" ] && [ ! -e "$out/report.md" ]
+echo "report $(cat "$result")" >>"$STUB/calls"
+[ ! -e "$STUB/fail-report" ] || { echo "stub census: cannot render" >&2; exit 1; }
+mkdir -p "$out"
+line="excerpt of $(cat "$result"), context $context, ledger $(cat "$CIPHER_CENSUS_LEDGER/status")"
+md='<!-- census-excerpt: public excerpt -->' html='<meta name="census-excerpt" content="public excerpt">'
+[ -n "$excerpt" ] && [ ! -e "$STUB/full-report" ] || md="" html=""
+printf '%s\n%s\n' "$line" "$md" >"$out/report.md"
+printf '<html><head>\n%s\n</head><body>%s</body></html>\n' "$html" "$line" >"$out/report.html"
+# More than it was asked for: none of it may be published.
+cp "$result" "$out/sweep-result.json"
+STUB
+chmod +x "$tmp/census"
+
+mkdir -p "$tmp/bin" "$tmp/state"
+cat >"$tmp/bin/tar" <<'STUB'
+#!/usr/bin/env bash
+# The sweeper's tar is GNU's; this machine's may not know its --warning.
+set -euo pipefail
+args=()
+for a in "$@"; do case $a in --warning=*) ;; *) args+=("$a") ;; esac; done
+PATH=${PATH#*:} tar "${args[@]}"
+if [ -f "$BOX/census" ] && [ "$(head -c 4 "$BOX/census" | od -An -tx1 | tr -d ' \n')" = 7f454c46 ]; then
+  sed 1d "$BOX/census" >"$BOX/census.sh"
+  cat "$BOX/census.sh" >"$BOX/census"
+  rm "$BOX/census.sh"
+fi
+STUB
+cat >"$tmp/compose" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  "ps --status running --services") [ -e "$STUB/down" ] || echo sweeper; exit 0 ;;
+  "exec -T sweeper "*) shift 3 ;;
+  *) echo "stub compose: unexpected: $*" >&2; exit 2 ;;
+esac
+args=()
+for a in "$@"; do args+=("${a//\/var\/lib\/census-excerpts/$BOX}"); done
+PATH="$(dirname "$0")/bin:$PATH" "${args[@]}"
+STUB
+chmod +x "$tmp/bin/tar" "$tmp/compose"
+export STUB=$tmp/state BOX=$tmp/box
+printf -- '-----BEGIN CIPHER-CENSUS LICENSE-----\nstub\n' >"$tmp/license.lic"
+
+# The fixture workbench -----------------------------------------------------
+
+wb=$tmp/workbench
+mkdir -p "$wb/sweeper"
+cp "$root/Makefile" "$wb/"
+cp -R "$root/scripts" "$wb/scripts"
+cp "$root/sweeper/excerpts-run" "$wb/sweeper/"
+for client in quillfeather harrow-vale tidewell; do
+  mkdir -p "$wb/clients/$client/sweeps"
+  cp "$root/clients/$client/MANIFEST.md" "$wb/clients/$client/"
+done
+cp "$root/clients/unplanted-codebases" "$wb/clients/"
+definition() { # definition CLIENT NAME REPO [CONTEXT]
+  printf 'client: Example\n%sgrants:\n  - repository: https://forge.larkspur.test/%s.git # own\n' \
+    "${4:+context: $4 # the client context
+}" "$3" >"$wb/clients/$1/sweeps/$2.yaml"
+}
+definition quillfeather overprivileged.refused quillfeather/shop
+definition quillfeather minimal quillfeather/shop
+definition quillfeather unplanted quillfeather/pyjwt
+definition harrow-vale estate harrow-vale/dispatch ../context.yaml
+definition harrow-vale unplanted harrow-vale/node-oidc-provider
+definition tidewell estate tidewell/booking-api
+definition tidewell unplanted tidewell/dex
+printf 'vendor-context' >"$wb/clients/harrow-vale/context.yaml"
+
+# swept CLIENT TIME STAGE DEFINITION...: one `make sweep` run in census-out/,
+# each definition's result naming the run it is from.
+swept() {
+  local client=$1 run=$1/$2-$3 def
+  shift 3
+  for def in "$@"; do
+    mkdir -p "$wb/census-out/$run/$def"
+    printf '%s/%s' "$run" "$def" >"$wb/census-out/$run/$def/sweep-result.json"
+    echo "cbom of $run/$def" >"$wb/census-out/$run/$def/cbom.cdx.json"
+    echo "full report of $run/$def" | tee "$wb/census-out/$run/$def/report.md" >"$wb/census-out/$run/$def/report.html"
+  done
+}
+progress() { # progress CLIENT RUN
+  mkdir -p "$wb/census-out/$1/$2/progress"
+  for f in md html json; do echo "progress of $1/$2" >"$wb/census-out/$1/$2/progress/progress.$f"; done
+}
+swept quillfeather 20260101T100000Z baseline minimal unplanted
+swept quillfeather 20260102T100000Z baseline minimal unplanted
+echo 'refused, as it should be' >"$wb/census-out/quillfeather/20260102T100000Z-baseline/overprivileged.refused.txt"
+swept harrow-vale 20260102T110000Z baseline estate unplanted
+swept harrow-vale 20260102T120000Z mid-migration estate unplanted
+progress harrow-vale 20260102T120000Z-mid-migration
+swept harrow-vale 20260102T130000Z migrated estate unplanted
+progress harrow-vale 20260102T130000Z-migrated
+swept tidewell 20260102T140000Z baseline estate unplanted
+mkdir -p "$wb/census-out/ledger"
+printf 'kept' >"$wb/census-out/ledger/status"
+
+# excerpts ARG...: `make excerpts ARG...` in the fixture workbench, its output
+# in $tmp/log; census_args are the binary and the licence, as a user gives them.
+census_args=(CENSUS_BIN="$tmp/census" CENSUS_LICENSE="$tmp/license.lic")
+excerpts() { make --no-print-directory -C "$wb" excerpts COMPOSE="$tmp/compose" "$@" >"$tmp/log" 2>&1; }
+published() { (cd "$wb" && [ ! -d reports ] || find reports -type f | sort); }
+said() { grep -qF -- "$1" "$tmp/log" || fail "make excerpts did not say: $1"; }
+# refused WHY ARG...: it fails, says WHY, and changes nothing under reports/.
+refused() {
+  local why=$1 before
+  shift
+  before=$(published)
+  if excerpts "$@"; then fail "make excerpts $* was not refused"; fi
+  said "$why"
+  [ "$(published)" = "$before" ] || fail "make excerpts $* was refused, but changed reports/"
+  no_licence_left
+}
+no_licence_left() {
+  [ ! -e "$BOX" ] || fail "make excerpts left its directory in the sweeper, where the licence was"
+  ! grep -rqF 'CIPHER-CENSUS LICENSE-----' "$wb/reports" "$wb/census-out" 2>/dev/null \
+    || fail "the licence was copied into the workbench"
+}
+is() { # is FILE TEXT: FILE, under reports/, holds TEXT
+  grep -qF -- "$2" "$wb/reports/$1" || fail "reports/$1 does not hold \"$2\": $(cat "$wb/reports/$1")"
+}
+
+# What it refuses before rendering anything ---------------------------------
+
+echo "== make excerpts refuses what it cannot render"
+refused 'CENSUS_BIN is not set' SWEEP=2
+refused 'CENSUS_LICENSE is not set' SWEEP=2 CENSUS_BIN="$tmp/census"
+refused 'SWEEP is not set' "${census_args[@]}"
+refused 'SWEEP=../2 is not a sweep number' SWEEP=../2 "${census_args[@]}"
+refused 'no client nobody' SWEEP=2 CLIENT=nobody "${census_args[@]}"
+refused 'no stage migrated' SWEEP=2 CLIENT=quillfeather STAGE=migrated "${census_args[@]}"
+refused 'nothing to render' SWEEP=2 CLIENT=tidewell STAGE=migrated "${census_args[@]}"
+touch "$STUB/down"
+refused 'the sweeper is not running' SWEEP=2 "${census_args[@]}"
+rm "$STUB/down"
+[ ! -e "$STUB/calls" ] || fail "census report ran for a refused make excerpts"
+touch "$STUB/refuse-licence"
+refused 'census does not accept CENSUS_LICENSE' SWEEP=2 "${census_args[@]}"
+rm "$STUB/refuse-licence"
+touch "$STUB/fail-report"
+refused 'nothing was published' SWEEP=2 "${census_args[@]}"
+rm "$STUB/fail-report"
+touch "$STUB/full-report"
+refused 'without the public excerpt marker' SWEEP=2 "${census_args[@]}"
+rm "$STUB/full-report"
+ok "each is refused, named, with nothing published and no licence left"
+
+# One client-stage, then the rest --------------------------------------------
+
+echo "== make excerpts renders one client-stage, then the others"
+excerpts SWEEP=2 CLIENT=harrow-vale STAGE=baseline "${census_args[@]}" || fail "one client-stage was not rendered"
+want="reports/sweep-2/harrow-vale/baseline/cbom.cdx.json
+reports/sweep-2/harrow-vale/baseline/report.html
+reports/sweep-2/harrow-vale/baseline/report.md"
+[ "$(published)" = "$want" ] || fail "one client-stage: published $(published)"
+said 'census-out/harrow-vale/20260102T110000Z-baseline'
+no_licence_left
+ok "harrow-vale at baseline alone, with no progress report"
+
+echo untouched >"$wb/reports/sweep-2/harrow-vale/baseline/report.md"
+refused 'never overwritten' SWEEP=2 CLIENT=harrow-vale STAGE=baseline "${census_args[@]}"
+excerpts SWEEP=2 "${census_args[@]}" || fail "the other client-stages were not rendered"
+is sweep-2/harrow-vale/baseline/report.md untouched
+said 'reports/sweep-2/harrow-vale/baseline: already published'
+ok "a published report is never overwritten"
+
+want="reports/sweep-2/harrow-vale/baseline/cbom.cdx.json
+reports/sweep-2/harrow-vale/baseline/report.html
+reports/sweep-2/harrow-vale/baseline/report.md
+reports/sweep-2/harrow-vale/mid-migration/cbom.cdx.json
+reports/sweep-2/harrow-vale/mid-migration/report.html
+reports/sweep-2/harrow-vale/mid-migration/report.md
+reports/sweep-2/harrow-vale/migrated/cbom.cdx.json
+reports/sweep-2/harrow-vale/migrated/report.html
+reports/sweep-2/harrow-vale/migrated/report.md
+reports/sweep-2/harrow-vale/progress.html
+reports/sweep-2/harrow-vale/progress.md
+reports/sweep-2/quillfeather/baseline/minimal/cbom.cdx.json
+reports/sweep-2/quillfeather/baseline/minimal/report.html
+reports/sweep-2/quillfeather/baseline/minimal/report.md
+reports/sweep-2/quillfeather/baseline/overprivileged.refused.txt
+reports/sweep-2/tidewell/baseline/cbom.cdx.json
+reports/sweep-2/tidewell/baseline/report.html
+reports/sweep-2/tidewell/baseline/report.md"
+[ "$(published)" = "$want" ] || fail "the layout is not as it should be: $(diff <(echo "$want") <(published))"
+ok "the layout is complete: no sweep-result.json, no unplanted codebase's report"
+
+m=sweep-2/harrow-vale/migrated
+is $m/report.md 'excerpt of harrow-vale/20260102T130000Z-migrated/estate, context vendor-context, ledger kept'
+is $m/report.html 'excerpt of harrow-vale/20260102T130000Z-migrated/estate'
+is $m/cbom.cdx.json 'cbom of harrow-vale/20260102T130000Z-migrated/estate'
+is sweep-2/harrow-vale/progress.md 'progress of harrow-vale/20260102T130000Z-migrated'
+is sweep-2/quillfeather/baseline/minimal/report.md 'excerpt of quillfeather/20260102T100000Z-baseline/minimal, context none'
+said 'census-out/quillfeather/20260102T100000Z-baseline'
+said 'reports/sweep-2/tidewell/migrated: not rendered'
+! grep -q unplanted "$STUB/calls" || fail "an unplanted codebase's sweep result was rendered"
+grep -q '^full report of' "$wb/census-out/$(cd "$wb/census-out" && echo harrow-vale/*-migrated)/estate/report.md" \
+  || fail "the full report in census-out/ was overwritten"
+no_licence_left
+ok "each is an excerpt of its latest run, with its context file and the ledger"
+
+# Runs that must not be published --------------------------------------------
+
+echo "== make excerpts refuses a run that should not be published"
+swept tidewell 20260103T100000Z mid-migration estate
+rm "$wb/census-out/tidewell/20260103T100000Z-mid-migration/estate/sweep-result.json"
+refused 'has no estate/sweep-result.json' SWEEP=2 CLIENT=tidewell "${census_args[@]}"
+printf '{"note":"see #1","repository":"https://forge.larkspur.test/tidewell/dex.git"}' \
+  >"$wb/census-out/tidewell/20260103T100000Z-mid-migration/estate/sweep-result.json"
+refused 'covers tidewell/dex, an unplanted codebase' SWEEP=2 CLIENT=tidewell "${census_args[@]}"
+printf x >"$wb/census-out/tidewell/20260103T100000Z-mid-migration/estate/sweep-result.json"
+definition tidewell estate tidewell/dex
+refused 'covers tidewell/dex, an unplanted codebase' SWEEP=2 CLIENT=tidewell "${census_args[@]}"
+definition tidewell estate tidewell/booking-api missing.yaml
+refused 'names a context file that does not exist' SWEEP=2 CLIENT=tidewell "${census_args[@]}"
+definition tidewell estate tidewell/booking-api
+swept tidewell 20260103T110000Z migrated estate
+refused 'has no progress/progress.md' SWEEP=2 CLIENT=tidewell STAGE=migrated "${census_args[@]}"
+rm -r "$wb/census-out/tidewell/20260103T110000Z-migrated"
+swept quillfeather 20260103T120000Z baseline minimal
+echo 'refused: https://forge.larkspur.test/quillfeather/pyjwt.git' \
+  >"$wb/census-out/quillfeather/20260103T120000Z-baseline/overprivileged.refused.txt"
+refused 'covers quillfeather/pyjwt, an unplanted codebase' SWEEP=3 CLIENT=quillfeather "${census_args[@]}"
+ok "an incomplete run, and one that covers an unplanted codebase, are refused"

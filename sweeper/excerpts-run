@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# excerpts-run: the sweeper's half of `make excerpts` (scripts/excerpts, which
+# copies this script and what it needs into a directory of its own there).
+#
+#   bash /var/lib/census-excerpts/excerpts-run >excerpts.tar
+#
+# In its own directory it finds census (the binary), license.lic (the licence
+# it runs under), ledger/, and results/: in each directory holding a
+# sweep-result.json, perhaps a context/ with that sweep's context file. It
+# renders each result's public excerpt into the same place under out/, then
+# writes out/ to standard output as a tar archive; everything else it says goes
+# to standard error. It removes its directory, licence included, when it
+# exits, however it exits.
+set -euo pipefail
+
+work=$(cd "$(dirname "$0")" && pwd)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+cd "$work"
+exec 3>&1 1>&2
+export CIPHER_CENSUS_LICENSE=$work/license.lic CIPHER_CENSUS_LEDGER=$work/ledger
+chmod 700 census
+
+./census --version
+./census license status \
+  || { echo "sweeper/excerpts-run: census does not accept CENSUS_LICENSE (above): nothing was rendered" >&2; exit 1; }
+
+mkdir out
+while IFS= read -r result; do
+  at=$(dirname "${result#results/}")
+  args=(--excerpt --out "out/$at")
+  for context in "results/$at/context"/*; do
+    [ -f "$context" ] && args+=(--context "$context")
+  done
+  echo "-- $at: census report --excerpt"
+  mkdir -p "$(dirname "out/$at")"
+  ./census report "$result" "${args[@]}" </dev/null
+done < <(find results -name sweep-result.json | sort)
+tar -cf - -C out . >&3

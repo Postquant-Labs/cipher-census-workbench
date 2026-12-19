@@ -51,6 +51,17 @@ jobs:
           fi
           cat "$RUNNER_TEMP/lic.err"
           grep -q 'is not a census licence file' "$RUNNER_TEMP/lic.err"
+      # make excerpts, with a stub census and a made-up census-out/: the
+      # layout it writes, and what it refuses.
+      - name: make excerpts writes the published reports' layout
+        run: scripts/excerpts-test
+      - name: make excerpts without CENSUS_BIN fails clearly
+        run: |
+          if make excerpts SWEEP=1 2> "$RUNNER_TEMP/excerpts.err"; then
+            echo "make excerpts ran without CENSUS_BIN"; exit 1
+          fi
+          cat "$RUNNER_TEMP/excerpts.err"
+          grep -q 'CENSUS_BIN is not set' "$RUNNER_TEMP/excerpts.err"
 
   check:
     runs-on: ubuntu-24.04

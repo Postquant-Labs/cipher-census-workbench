@@ -32,8 +32,11 @@ ONLY ?=
 # and `make sweep`.
 CLIENT ?=
 STAGE ?=
+# The number of the sweep in the sweep log whose reports `make excerpts`
+# renders, into reports/sweep-<n>/.
+SWEEP ?=
 
-.PHONY: help up seed forge-state stage reset down check sweep lint ps logs
+.PHONY: help up seed forge-state stage reset down check sweep excerpts lint ps logs
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -77,8 +80,12 @@ check: ## Run the self-checks from the sweeper (needs `make up`)
 sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>
 	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" CENSUS_LICENSE_PATH="$(if $(CENSUS_LICENSE),$(abspath $(CENSUS_LICENSE)))" scripts/sweep $(CLIENT) $(STAGE)
 
-lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a published report that is not a public excerpt, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, for a Tidewell image lock or Go module list (go.mod, go.sum) out of step with its stage, and for Tidewell's mesh manifests out of step with Istio's pinned charts
+excerpts: ## Render a sweep's public excerpts into reports/: make excerpts SWEEP=<n> [CLIENT=<name>] [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>
+	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" CENSUS_LICENSE_PATH="$(if $(CENSUS_LICENSE),$(abspath $(CENSUS_LICENSE)))" scripts/excerpts "$(SWEEP)" "$(CLIENT)" "$(STAGE)"
+
+lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a published report that is not a public excerpt, for a README executive summary that is not its report's, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, for a Tidewell image lock or Go module list (go.mod, go.sum) out of step with its stage, and for Tidewell's mesh manifests out of step with Istio's pinned charts
 	scripts/secret-scan.sh
+	scripts/readme-summary --check
 	scripts/not-vendored
 	scripts/manifest-gaps
 	clients/tidewell/images/locks --check

@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# excerpts (`make excerpts`): renders the published reports of a sweep, the
+# product's public excerpts, from what `make sweep` left in census-out/. Runs
+# on the presenter's machine against a workbench that `make up` brought up:
+# census is a Linux binary, so it renders in the sweeper.
+#
+#   scripts/excerpts SWEEP [CLIENT] [STAGE]
+#
+# SWEEP is the sweep's number in docs/sweep-log.md; an empty CLIENT or STAGE
+# means all of them. CENSUS_BIN_PATH and CENSUS_LICENSE_PATH are as for
+# scripts/sweep (scripts/census-inputs.sh), and COMPOSE the workbench's
+# `docker compose` command.
+#
+# 1. For each client-stage, takes its latest run in census-out/, and prints
+#    which. One with no run is skipped, and so is one already published: a
+#    published report is never overwritten. It fails if that leaves none.
+# 2. Refuses a run that lacks any file to publish, or that covers an unplanted
+#    codebase. A definition named unplanted.yaml is left out: an unplanted
+#    codebase's report is never published.
+# 3. Copies the binary, the licence, the sweep results, each definition's
+#    context file (its `context:`) and the ledger, for the statuses recorded
+#    in it, into the sweeper, and runs sweeper/excerpts-run there: `census
+#    report <sweep-result.json> --excerpt`, each into its own directory, never
+#    next to the full report. Everything is removed from the sweeper, the
+#    licence first of all, whether or not it succeeded.
+# 4. Once every excerpt has rendered, and carries the excerpt marker, writes
+#
+#      reports/sweep-<n>/<client>/<stage>/{report.md,report.html,cbom.cdx.json}
+#      reports/sweep-<n>/<client>/progress.{md,html}
+#
+#    The CBOM is the sweep's own. A definition not named estate.yaml gets a
+#    directory of its own in <stage>/ (Quillfeather's minimal/), and a refused
+#    one its <definition>.refused.txt there. The progress report is the one
+#    from the client's last stage, and is written with that stage; a client
+#    with a single stage has none. Nothing else is copied: never
+#    sweep-result.json.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+die() { printf 'scripts/excerpts: %s\n' "$*" >&2; exit 1; }
+usage="usage: make excerpts SWEEP=<n> [CLIENT=<client>] [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>"
+
+# The binary and the licence, before anything else: sets bin and license.
+. scripts/census-inputs.sh
+
+sweep=${1-} only_client=${2-} only_stage=${3-}
+[ -n "$sweep" ] || die "SWEEP is not set. $usage"
+[[ $sweep =~ ^[1-9][0-9]*$ ]] || die "SWEEP=$sweep is not a sweep number (docs/sweep-log.md). $usage"
+
+# client_stages CLIENT: CLIENT's stages in order, one per line, from its
+# manifest's **Stages:** line (as scripts/stage reads it).
+client_stages() {
+  sed -n 's/^\*\*Stages:\*\* *\(`[a-z-]*`\( → `[a-z-]*`\)*\).*/\1/p' "clients/$1/MANIFEST.md" \
+    | head -n1 | sed 's/ → /,/g' | tr -d '`' | tr ',' '\n'
+}
+
+all_clients=$(for m in clients/*/MANIFEST.md; do basename "$(dirname "$m")"; done)
+clients=$all_clients
+if [ -n "$only_client" ]; then
+  grep -qxF -- "$only_client" <<<"$all_clients" || die "no client $only_client (one of: $(xargs <<<"$all_clients"))"
+  clients=$only_client
+fi
+if [ -n "$only_stage" ]; then
+  for client in $clients; do client_stages "$client"; done | grep -xF -- "$only_stage" >/dev/null \
+    || die "${only_client:-any client} has no stage $only_stage"
+fi
+
+out=census-out
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# What goes into the sweeper, and what will be published, each laid out as
+# under reports/sweep-<n>/.
+mkdir -p "$tmp/in/results" "$tmp/publish"
+
+# no_unplanted CLIENT WHAT FILE...: dies if a FILE names one of CLIENT's
+# unplanted codebases, as the forge does (<client>/<repo>).
+no_unplanted() {
+  local client=$1 what=$2 owner repo rest rc
+  shift 2
+  while read -r owner repo rest; do
+    [ "$owner" = "$client" ] || continue
+    rc=0
+    grep -qE "(^|[^A-Za-z0-9_-])$client/$repo([^A-Za-z0-9_-]|\$)" "$@" || rc=$?
+    # 1 is no match; anything above is an error, which proves nothing.
+    [ "$rc" -le 1 ] || die "cannot read $what"
+    [ "$rc" -eq 1 ] || die "$what covers $client/$repo, an unplanted codebase, whose report is never published: sweep it apart from the client's estate, in clients/$client/sweeps/unplanted.yaml"
+  done <clients/unplanted-codebases
+}
+
+# take RUN FILE DEST: copies RUN's FILE to DEST, or dies naming it.
+take() {
+  [ -s "$1/$2" ] || die "$1 has no $2: that sweep did not finish. Sweep the client at that stage again"
+  mkdir -p "$(dirname "$3")"
+  cp "$1/$2" "$3"
+}
+
+# context_of DEFINITION: the path of its context file, empty if it has none.
+context_of() {
+  local path
+  path=$(sed -n "s/^context: *//p" "$1" | sed "s/ #.*//; s/ *\$//; s/^[\"']\(.*\)[\"']\$/\1/")
+  [ -n "$path" ] || return 0
+  printf '%s/%s\n' "$(dirname "$1")" "$path"
+}
+
+# collect CLIENT STAGE RUN: gathers what RUN publishes, and what census needs
+# to render its excerpts.
+collect() {
+  local client=$1 stage=$2 run=$3 definition name at context found=0
+  for definition in "clients/$client/sweeps/"*.yaml; do
+    name=$(basename "$definition" .yaml)
+    case $name in
+      unplanted) continue ;;
+      *.refused) take "$run" "$name.txt" "$tmp/publish/$client/$stage/$name.txt"
+        no_unplanted "$client" "$run/$name.txt" "$run/$name.txt"
+        continue ;;
+      estate) at=$client/$stage ;;
+      *) at=$client/$stage/$name ;;
+    esac
+    found=1
+    take "$run" "$name/sweep-result.json" "$tmp/in/results/$at/sweep-result.json"
+    take "$run" "$name/cbom.cdx.json" "$tmp/publish/$at/cbom.cdx.json"
+    # Its grants, not its comments.
+    sed 's/^#.*//; s/ #.*//' "$definition" >"$tmp/definition"
+    no_unplanted "$client" "$definition" "$tmp/definition"
+    no_unplanted "$client" "$run/$name" "$run/$name/sweep-result.json" "$run/$name/cbom.cdx.json"
+    context=$(context_of "$definition")
+    if [ -n "$context" ]; then
+      [ -f "$context" ] || die "$definition names a context file that does not exist: $context"
+      mkdir "$tmp/in/results/$at/context"
+      cp "$context" "$tmp/in/results/$at/context/"
+    fi
+  done
+  [ "$found" = 1 ] || die "clients/$client/sweeps/ has no sweep definition of $client's own estate"
+}
+
+dest=reports/sweep-$sweep
+rendering="" published=""
+for client in $clients; do
+  stages=$(client_stages "$client")
+  [ -n "$stages" ] || die "clients/$client/MANIFEST.md has no **Stages:** line naming its stages"
+  last=$(tail -n1 <<<"$stages")
+  for stage in $stages; do
+    [ -z "$only_stage" ] || [ "$stage" = "$only_stage" ] || continue
+    at=$dest/$client/$stage
+    if [ -e "$at" ]; then
+      echo "== $at: already published, and never overwritten"
+      published="$published $at"
+      continue
+    fi
+    # The latest run: their names start with their UTC time, so sort by it.
+    run=$(find "$out/$client" -mindepth 1 -maxdepth 1 -type d -name "[0-9]*Z-$stage" 2>/dev/null | sort | tail -n1) || true
+    if [ -z "$run" ]; then
+      echo "== $at: not rendered, $out/ has no sweep of $client at $stage"
+      continue
+    fi
+    echo "== $at: from $run"
+    collect "$client" "$stage" "$run"
+    if [ "$stage" = "$last" ] && [ "$stage" != "$(head -n1 <<<"$stages")" ]; then
+      for f in progress.md progress.html; do
+        [ ! -e "$dest/$client/$f" ] || die "$dest/$client/$f is already published, and a published report is never overwritten"
+        take "$run" "progress/$f" "$tmp/publish/$client/$f"
+      done
+      no_unplanted "$client" "$run/progress" "$run/progress/progress.md" "$run/progress/progress.html"
+    fi
+    rendering="$rendering $client/$stage"
+  done
+done
+[ -n "$rendering" ] || die "nothing to render${published:+: already published, and a published report is never overwritten:$published}"
+
+# The ledger holds the statuses a report shows (accepted risk, false positive),
+# so an excerpt rendered without it could differ from what was recorded.
+[ -d "$out/ledger" ] || die "$out/ledger/ is missing: the excerpts show the statuses recorded in the ledger"
+cp -R "$out/ledger" "$tmp/in/ledger"
+
+[ -n "${COMPOSE-}" ] || die "COMPOSE is not set (run it with make excerpts)"
+read -ra compose <<<"$COMPOSE"
+"${compose[@]}" ps --status running --services 2>/dev/null | grep -x sweeper >/dev/null \
+  || die "the sweeper is not running: make up first"
+
+cp "$bin" "$tmp/in/census"
+install -m 600 "$license" "$tmp/in/license.lic"
+cp sweeper/excerpts-run "$tmp/in/excerpts-run"
+
+work=/var/lib/census-excerpts
+# excerpts-run removes the directory when it exits; this covers a run that
+# never started, or was interrupted.
+clean_sweeper() {
+  "${compose[@]}" exec -T sweeper rm -rf "$work" </dev/null && return
+  echo "scripts/excerpts: could not remove the licence from the sweeper ($work/license.lic): remove it, or make down" >&2
+  return 1
+}
+trap 'rm -rf "$tmp"; clean_sweeper || exit 1' EXIT
+# macOS's tar would add an AppleDouble file (._<name>) for each file with
+# extended attributes.
+export COPYFILE_DISABLE=1
+rc=0
+tar -C "$tmp/in" -cf - . \
+  | "${compose[@]}" exec -T sweeper sh -c "rm -rf $work && mkdir -m 700 $work && tar --warning=no-unknown-keyword -C $work -xf - \
+      && exec bash $work/excerpts-run" >"$tmp/out.tar" || rc=$?
+[ "$rc" -eq 0 ] || die "rendering failed (exit $rc): nothing was published"
+clean_sweeper || die "nothing was published"
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/out"
+tar -C "$tmp/out" -xf "$tmp/out.tar"
+
+# Only an excerpt may be published (ADR-0003), so each is checked for the
+# marker the product writes into one, as `make lint` does once it is tracked.
+while IFS= read -r result; do
+  at=$(dirname "${result#"$tmp/in/results/"}")
+  for f in report.md report.html; do
+    [ -s "$tmp/out/$at/$f" ] || die "census wrote no $f for $at: nothing was published"
+  done
+  grep -qxF '<!-- census-excerpt: public excerpt -->' "$tmp/out/$at/report.md" \
+    && sed '/<\/head>/q' "$tmp/out/$at/report.html" | grep -F '<meta name="census-excerpt" content="public excerpt">' >/dev/null \
+    || die "census rendered $at without the public excerpt marker: nothing was published"
+  no_unplanted "${at%%/*}" "the excerpt of $at" "$tmp/out/$at/report.md" "$tmp/out/$at/report.html"
+  cp "$tmp/out/$at/report.md" "$tmp/out/$at/report.html" "$tmp/publish/$at/"
+done < <(find "$tmp/in/results" -name sweep-result.json | sort)
+
+# The progress reports first, then each client-stage under another name until
+# it is whole: an interrupted run never leaves part of one that looks published.
+for f in "$tmp/publish"/*/progress.*; do
+  [ -f "$f" ] || continue
+  mkdir -p "$dest/$(basename "$(dirname "$f")")"
+  cp "$f" "$dest/${f#"$tmp/publish/"}"
+  echo "== wrote $dest/${f#"$tmp/publish/"}"
+done
+for at in $rendering; do
+  mkdir -p "$dest/${at%/*}"
+  rm -rf "$dest/$at.partial"
+  cp -R "$tmp/publish/$at" "$dest/$at.partial"
+  [ ! -e "$dest/$at" ] || die "$dest/$at has appeared since, and is never overwritten"
+  mv "$dest/$at.partial" "$dest/$at"
+  echo "== wrote $dest/$at/"
+done

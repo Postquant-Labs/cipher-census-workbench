@@ -116,7 +116,9 @@ make down    # remove containers, networks, volumes and the cluster; fails if
 make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # skipping make sweep's census-out/ but failing if any of it is
              # tracked, a check (with its self-test) that every published
-             # report is a public excerpt, proof no unplanted codebase is
+             # report is a public excerpt, a check (with its self-test) that
+             # the README's executive summary, if it has one, is its
+             # report's, proof no unplanted codebase is
              # committed here, that each manifest gap links its product-gap
              # issue, that no tracked file links the private product
              # repository, that each of
@@ -126,6 +128,9 @@ make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
              # sweep with the product
              # (see "Sweeping with the product")
+make excerpts SWEEP=2 CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
+             # render a sweep's public excerpts into reports/
+             # (see "Publishing a sweep's reports")
 make logs    # container logs, and the cluster's pods and events
 make help    # list targets
 ```
@@ -252,8 +257,9 @@ for that repository, and the forge serves HTTPS (#18). So the product clones
 from the forge itself, and the sweep sees each codebase as the forge holds it at the client's stage.
 
 Full reports never go in the repository (ADR-0003): they hold the paid
-guidance. Only public excerpts are committed, by #11's procedure. Render
-each excerpt (`census report <sweep-result.json> --excerpt`) into its own
+guidance. Only public excerpts are committed, by #11's procedure, as
+`make excerpts` renders them (see "Publishing a sweep's reports"). To render
+one by hand (`census report <sweep-result.json> --excerpt`), give it its own
 `--out` directory: by default it is written as `report.md` and
 `report.html` next to the result, over the full report there. `make lint`
 refuses a published report without the excerpt marker the product writes
@@ -263,7 +269,62 @@ report renamed or moved is still refused; progress reports have no excerpt
 mode and pass. Nothing in CI runs the product; CI checks only that
 `make sweep` without `CENSUS_BIN` fails, naming it, and that with a Linux
 binary but without a licence, or with a file that is not one, it fails
-naming `CENSUS_LICENSE`.
+naming `CENSUS_LICENSE`; and `make excerpts` the same way, and with a stub
+`census` (`scripts/excerpts-test`, which needs neither the product nor
+Docker).
+
+### Publishing a sweep's reports
+
+With the workbench up, after `make sweep` has swept each client-stage:
+
+```sh
+make excerpts SWEEP=2 CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
+make excerpts SWEEP=2 CLIENT=harrow-vale STAGE=baseline CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic   # only some
+```
+
+`SWEEP` is the sweep's number in the [sweep log](docs/sweep-log.md).
+`CENSUS_BIN` and `CENSUS_LICENSE` are as for `make sweep`, and the licence is
+removed from the sweeper when it ends, whether or not it succeeded.
+
+`make excerpts` (`scripts/excerpts`, with `sweeper/excerpts-run` inside the
+sweeper) renders the latest run in `census-out/` of each client-stage, and
+prints which run that is. Each excerpt is rendered into its own directory,
+with the sweep definition's context file when it has one (`context:`) and the
+statuses in `census-out/ledger/`. It then writes:
+
+```
+reports/sweep-<n>/<client>/<stage>/   report.md, report.html, and cbom.cdx.json (the sweep's CBOM)
+reports/sweep-<n>/<client>/           progress.md and progress.html, with the client's last stage
+reports/sweep-<n>/quillfeather/baseline/   overprivileged.refused.txt, and minimal/ with the three files
+```
+
+- A published report is never overwritten: a client-stage already under
+  `reports/sweep-<n>/` is left as it is, and `make excerpts` fails if that
+  leaves nothing to render. A client-stage with no run is named and skipped.
+- It publishes nothing unless everything it was asked for rendered, as a
+  public excerpt. It refuses a run that lacks any file it would publish.
+- `sweep-result.json` is never copied, and nor is an unplanted codebase's
+  report: a definition named `unplanted.yaml` is left out, and a run of any
+  other that covers an unplanted codebase is refused. Today each client's
+  definition still covers one, so `make excerpts` refuses all three until
+  they are swept apart
+  ([#66](https://github.com/Postquant-Labs/cipher-census-workbench/issues/66)).
+
+The README shows a published report's executive summary only as a script
+copies it, never by hand:
+
+```sh
+git add reports/sweep-2
+scripts/readme-summary reports/sweep-2/harrow-vale/baseline/report.md
+```
+
+`scripts/readme-summary` copies the body of that `report.md`'s "Executive
+summary" section (the headline counts, the severity table and the top risks),
+verbatim, between two marker comments that name the report; it refuses a
+report that lacks any of them. The first time, it puts them at the end of
+"Score"; after that it replaces what is between them, from the same report or
+another. `make lint` fails when that text differs from the report, and passes
+while the README has no markers.
 
 Set `PROJECT=<name>` on any target to run a second copy side by side (for
 example in another git worktree). Tidewell's kind cluster is named after it,
@@ -544,10 +605,16 @@ objects.
 
 ```
 compose.yaml                   every host and the sweeper, on the `workbench` network
-Makefile                       up / seed / forge-state / stage / reset / down / check / sweep / lint
-sweeper/                       the sweeper image (ordinary tools only), and sweep-run (make sweep's half in it)
+Makefile                       up / seed / forge-state / stage / reset / down / check / sweep / excerpts / lint
+sweeper/                       the sweeper image (ordinary tools only), sweep-run and excerpts-run (make sweep's
+                               and make excerpts' halves in it)
 clients/<client>/sweeps/       the client's sweep definitions (*.refused.yaml: one the product must refuse)
 scripts/sweep                  sweeps a client with a locally built census (make sweep)
+scripts/excerpts               renders a sweep's public excerpts into reports/ (make excerpts)
+scripts/excerpts-test          proves make excerpts with a stub census, without Docker
+scripts/census-inputs.sh       checks CENSUS_BIN and CENSUS_LICENSE for make sweep and make excerpts
+scripts/readme-summary         copies a published report's executive summary into the README, and
+                               checks it is still the report's (make lint)
 census-out/                    make sweep's reports and the ledger (git-ignored)
 shared/ssh-grant/              the forced-command SSH grant pattern, shared by hosts
 forge/                         the forge image and forge-seed, which seeds it
