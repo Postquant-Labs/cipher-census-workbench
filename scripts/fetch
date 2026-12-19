@@ -6,6 +6,9 @@
 #   scripts/fetch kind              the kind binary for this machine
 #   scripts/fetch ingress-nginx     ingress-nginx's manifest for kind
 #   scripts/fetch cert-manager      cert-manager's manifest
+#   scripts/fetch istio-VERSION     Istio's release archive at VERSION, whose
+#                                   charts clients/tidewell/cluster/mesh/render
+#                                   renders Tidewell's mesh from
 #   scripts/fetch unplanted         the unplanted codebases (below)
 #
 # Nothing is installed outside the repository: kind runs from .tools/, and
@@ -53,7 +56,17 @@ pinned() {
     cert-manager)
       echo "https://github.com/cert-manager/cert-manager/releases/download/$CERT_MANAGER_VERSION/cert-manager.yaml c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74 cert-manager-$CERT_MANAGER_VERSION.yaml"
       ;;
-    *) die "usage: scripts/fetch kind|ingress-nginx|cert-manager|unplanted" ;;
+    istio-*)
+      # Only its charts are used, which are the same in every platform's
+      # archive, so the linux-amd64 one serves on any machine. From the
+      # release's istio-<version>-linux-amd64.tar.gz.sha256.
+      case ${1#istio-} in
+        1.31.5) sum=043cd2de1613a7e17a9bc8337b9b382c7901ed8d4d83dc88325b816bedd8f17f ;;
+        *) die "no pinned Istio release ${1#istio-}" ;;
+      esac
+      echo "https://github.com/istio/istio/releases/download/${1#istio-}/$1-linux-amd64.tar.gz $sum $1-linux-amd64.tar.gz"
+      ;;
+    *) die "usage: scripts/fetch kind|ingress-nginx|cert-manager|istio-VERSION|unplanted" ;;
   esac
 }
 
@@ -103,7 +116,7 @@ fetch_unplanted() {
   echo "$tools/unplanted"
 }
 
-[ $# -eq 1 ] || die "usage: scripts/fetch kind|ingress-nginx|cert-manager|unplanted"
+[ $# -eq 1 ] || die "usage: scripts/fetch kind|ingress-nginx|cert-manager|istio-VERSION|unplanted"
 if [ "$1" = unplanted ]; then
   fetch_unplanted
   exit

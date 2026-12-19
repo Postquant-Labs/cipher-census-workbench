@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# render: Tidewell's service mesh, Istio in sidecar mode, rendered from
+# Istio's own Helm charts at a pinned release into the manifests committed
+# beside this script, which scripts/cluster applies (`make up`). The
+# version is the planted fact (T14: the mesh's mTLS key exchange is set by
+# its Envoy), so it is pinned the way Tidewell's images are: the release
+# archive by SHA-256 (scripts/fetch istio-<version>), the charts' values
+# here, and every Istio image by digest.
+#
+#   clients/tidewell/cluster/mesh/render
+#       writes each rendering below.
+#   clients/tidewell/cluster/mesh/render --check
+#       (make lint) renders each again and fails unless it is byte for byte
+#       the committed one, and unless every Istio image it names is pinned
+#       by digest. Self-test first: an image named by tag alone is caught.
+#
+# Each rendering is one Helm release, `helm template` of one chart:
+#   istio-base-<version>.yaml   the base chart (Istio's CRDs, its reader
+#                               account and the default validating webhook),
+#                               with the istio-system namespace before it
+#   istiod-<revision>.yaml      the istiod chart, installed as a revision:
+#                               <version> with dots as dashes (1-31-5). Its
+#                               sidecar injector injects only Pods in a
+#                               namespace labelled istio.io/rev=<revision>
+#                               (clients/tidewell/cluster/base/namespaces.yaml),
+#                               so a second revision can be installed beside
+#                               it and namespaces moved to it one by one: a
+#                               canary upgrade, as Istio recommends.
+# Both with Istio's demo profile (its small resource requests: 10m CPU and
+# 100Mi for istiod, 10m and 40Mi per sidecar), so the mesh fits a CI runner.
+#
+# Only Docker is needed: helm runs in a pinned image, on the charts from
+# the release archive.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../../.." && pwd)
+die() { printf 'clients/tidewell/cluster/mesh/render: %s\n' "$*" >&2; exit 1; }
+
+# Helm 3.19.0, by digest.
+HELM_IMAGE=alpine/helm:3.19.0@sha256:aef9b56f64e866207d9591d0abd8f6d767b36aadd12edf68f8a719716d9d29c9
+# The Kubernetes version the charts are rendered for: the cluster's
+# (scripts/cluster, NODE_IMAGE).
+KUBE_VERSION=v1.35.8
+
+# The Istio releases rendered, and their images' digests on Docker Hub (the
+# multi-platform index digest of docker.io/istio/<image>:<version>, from
+# `docker buildx imagetools inspect`). Istio's other registry, gcr.io/istio-release,
+# no longer serves anonymous pulls.
+VERSIONS=(1.31.5)
+pilot_digest() {
+  case $1 in
+    1.31.5) echo sha256:003dcc55825e30df4a77160a6398eee3abfb435ecb30ea13b10210f966d12094 ;;
+    *) die "no pinned pilot image for Istio $1" ;;
+  esac
+}
+proxy_digest() {
+  case $1 in
+    1.31.5) echo sha256:3a859d99ee5716a74a858769ea458c8324fa4f4b284ed34dacb4ea57393edeef ;;
+    *) die "no pinned proxyv2 image for Istio $1" ;;
+  esac
+}
+
+revision() { tr . - <<<"$1"; }
+
+# helm CHARTS ARGS...: helm ARGS... in its pinned image, in CHARTS (read-only).
+helm() {
+  local charts=$1
+  shift
+  docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$charts:/charts:ro" -w /charts \
+    "$HELM_IMAGE" "$@"
+}
+
+# charts VERSION DIR: extracts Istio VERSION's charts into DIR, and prints
+# where they are.
+charts() {
+  local archive
+  archive=$("$root/scripts/fetch" "istio-$1") || die "could not fetch Istio $1's release"
+  tar -xzf "$archive" -C "$2" "istio-$1/manifests/charts" || die "could not extract Istio $1's charts from $archive"
+  echo "$2/istio-$1/manifests/charts"
+}
+
+# render VERSION DIR: writes VERSION's renderings into DIR.
+render() {
+  local version=$1 out=$2 rev charts pilot proxy
+  rev=$(revision "$version")
+  charts=$(charts "$version" "$tmp")
+  # Each in an assignment of its own, so a version with no pinned digest
+  # stops the script here, not after helm has rendered an image with none.
+  pilot=$(pilot_digest "$version")
+  proxy=$(proxy_digest "$version")
+  pilot=docker.io/istio/pilot:$version@$pilot
+  proxy=docker.io/istio/proxyv2:$version@$proxy
+  {
+    cat <<EOF
+# Istio $version's base chart, rendered by clients/tidewell/cluster/mesh/render
+# from the release's charts. Do not edit: change the render script and run it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: istio-system
+EOF
+    helm "$charts" template istio-base base --namespace istio-system --kube-version "$KUBE_VERSION" \
+      --set profile=demo --set defaultRevision="$rev"
+  } >"$out/istio-base-$version.yaml"
+  {
+    cat <<EOF
+# Istio $version's istiod chart, as revision $rev, rendered by
+# clients/tidewell/cluster/mesh/render from the release's charts. Do not
+# edit: change the render script and run it.
+EOF
+    # proxyStatsMatcher: Envoy keeps the TLS statistics (each connection's
+    # negotiated group, ssl.curves.<group>) that Istio's default inclusion
+    # list leaves out, so T14's self-check reads the key exchange from them.
+    helm "$charts" template "istiod-$rev" istio-control/istio-discovery --namespace istio-system \
+      --kube-version "$KUBE_VERSION" --set profile=demo --set revision="$rev" \
+      --set pilot.image="$pilot" \
+      --set global.proxy.image="$proxy" --set global.proxy_init.image="$proxy" \
+      --set-json 'meshConfig.defaultConfig.proxyStatsMatcher={"inclusionRegexps":[".*\\.ssl\\..*"]}'
+  } >"$out/istiod-$rev.yaml"
+}
+
+# unpinned FILE...: prints each Istio image FILE names by tag alone.
+unpinned() {
+  grep -HnoE 'docker\.io/istio/[a-z0-9-]+(:[A-Za-z0-9._-]+)?(@sha256:[0-9a-f]{64})?' "$@" \
+    | grep -v '@sha256:' || true
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+case ${1-} in
+  '')
+    for v in "${VERSIONS[@]}"; do
+      render "$v" "$here"
+      echo "clients/tidewell/cluster/mesh/istio-base-$v.yaml, istiod-$(revision "$v").yaml: Istio $v"
+    done
+    ;;
+  --check)
+    echo "== self-test: an Istio image named by tag alone is caught"
+    printf '          image: "docker.io/istio/proxyv2:1.31.5"\n' >"$tmp/probe.yaml"
+    [ -n "$(unpinned "$tmp/probe.yaml")" ] || die "self-test: an image named by tag alone was not caught"
+    echo "ok: docker.io/istio/proxyv2:1.31.5 with no digest is caught"
+    echo "== each committed rendering is what Istio's pinned charts render, with every image pinned"
+    mkdir "$tmp/out"
+    for v in "${VERSIONS[@]}"; do
+      render "$v" "$tmp/out"
+      for f in "istio-base-$v.yaml" "istiod-$(revision "$v").yaml"; do
+        [ -f "$here/$f" ] || die "clients/tidewell/cluster/mesh/$f is not there (run clients/tidewell/cluster/mesh/render)"
+        diff -q "$tmp/out/$f" "$here/$f" >/dev/null \
+          || die "clients/tidewell/cluster/mesh/$f is not what Istio $v's charts render (run clients/tidewell/cluster/mesh/render):"$'\n'"$(diff -u "$here/$f" "$tmp/out/$f" | head -n 40)"
+        bad=$(unpinned "$here/$f")
+        [ -z "$bad" ] || die "an Istio image is not pinned by digest:"$'\n'"$bad"
+        echo "ok: clients/tidewell/cluster/mesh/$f (Istio $v, $(grep -c '^kind: ' "$here/$f") objects)"
+      done
+    done
+    ;;
+  *) die "usage: clients/tidewell/cluster/mesh/render [--check]" ;;
+esac
