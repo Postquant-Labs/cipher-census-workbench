@@ -68,16 +68,21 @@ down: ## Stop the workbench; remove its containers, networks, volumes and cluste
 	if [ -n "$$left" ]; then echo "make down left resources behind:"; docker ps -a $(PROJECT_FILTER); docker network ls $(PROJECT_FILTER); docker volume ls $(PROJECT_FILTER); $(SCRIPT_ENV) scripts/cluster leftovers; exit 1; fi
 
 check: ## Run the self-checks from the sweeper (needs `make up`)
-	$(COMPOSE) exec -T sweeper /workbench/checks/run.sh $(ONLY)
+	@# With an hour's token for the self-checks' own account in Tidewell's
+	@# cluster (scripts/cluster self-check-token), in their environment only.
+	@token=$$($(SCRIPT_ENV) scripts/cluster self-check-token) || exit 1; \
+	echo '$(COMPOSE) exec -T -e TIDEWELL_SELF_CHECK_TOKEN sweeper /workbench/checks/run.sh $(ONLY)'; \
+	TIDEWELL_SELF_CHECK_TOKEN="$$token" $(COMPOSE) exec -T -e TIDEWELL_SELF_CHECK_TOKEN sweeper /workbench/checks/run.sh $(ONLY)
 
 sweep: ## Sweep a client with a locally built census: make sweep CLIENT=<name> [STAGE=<stage>] CENSUS_BIN=<path> CENSUS_LICENSE=<path>
 	@$(SCRIPT_ENV) CENSUS_BIN_PATH="$(CENSUS_BIN_PATH)" CENSUS_LICENSE_PATH="$(if $(CENSUS_LICENSE),$(abspath $(CENSUS_LICENSE)))" scripts/sweep $(CLIENT) $(STAGE)
 
-lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a published report that is not a public excerpt, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, and for a Tidewell image lock out of step with its stage
+lint: ## Scan for secrets outside the throwaway-keys directories (and make sweep's untracked census-out), for a published report that is not a public excerpt, for vendored upstream source, for a manifest gap without its product-gap issue, for a link to the private product repository, for a Tidewell image lock out of step with its stage, and for Tidewell's mesh manifests out of step with Istio's pinned charts
 	scripts/secret-scan.sh
 	scripts/not-vendored
 	scripts/manifest-gaps
 	clients/tidewell/images/locks --check
+	clients/tidewell/cluster/mesh/render --check
 
 ps: ## Show the workbench's containers
 	$(COMPOSE) ps

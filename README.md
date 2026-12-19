@@ -93,7 +93,8 @@ random port, which nothing on the workbench uses.
 Tidewell's cluster needs `kind` and `kubectl`, and neither is installed:
 `make up` downloads kind, at a pinned version, checked against its pinned
 SHA-256, into `.tools/` in the repository (git-ignored; `scripts/fetch`), as
-it does ingress-nginx's and cert-manager's manifests, and clones the
+it does ingress-nginx's and cert-manager's manifests (and `make lint` Istio's
+release, whose charts Tidewell's mesh is rendered from), and clones the
 unplanted codebases there at their pinned commits (see "Unplanted
 codebases"); none is downloaded again once it is there. kubectl runs inside the
 cluster's node, as its admin, and in the sweeper, with the grant. You do not
@@ -118,8 +119,9 @@ make lint    # secret scan (gitleaks, via Docker) with an allowlist self-test,
              # report is a public excerpt, proof no unplanted codebase is
              # committed here, that each manifest gap links its product-gap
              # issue, that no tracked file links the private product
-             # repository, and that each of
-             # Tidewell's image locks is in step with its stage
+             # repository, that each of
+             # Tidewell's image locks is in step with its stage, and that
+             # Tidewell's mesh manifests are what Istio's pinned charts render
 make sweep CLIENT=tidewell CENSUS_BIN=/path/to/census CENSUS_LICENSE=/path/to/license.lic
              # sweep with the product
              # (see "Sweeping with the product")
@@ -405,6 +407,31 @@ and fails if its node, its network or its admin kubeconfig is left.
   notify-svc (both built from their codebases, below), and pq-edge behind
   `pq.tidewell.test`. Everything is applied
   server-side, so `make up` again re-applies it without disturbing a stage.
+- **The service mesh.** Istio 1.31.5 in sidecar mode (T14), from
+  `clients/tidewell/cluster/mesh/`: Istio's own Helm charts at that release,
+  rendered into committed manifests by `clients/tidewell/cluster/mesh/render`
+  (helm in a pinned image, on the release archive `scripts/fetch` downloads
+  and checks against its pinned SHA-256), with Istio's demo profile (small
+  resource requests) and every image pinned by digest. `make lint`
+  (`render --check`) renders them again and fails if the committed ones
+  differ, so the version cannot drift. istiod is installed as a **revision**,
+  `1-31-5`, and only the `booking` and `notify` namespaces are labelled for
+  it (`istio.io/rev`), so only their Pods get sidecars, and a second revision
+  can later be installed beside it for a canary upgrade. `scripts/cluster`
+  restarts a Deployment whose Pods are not on their namespace's revision
+  (`remesh`), and loads Istio's CA from a committed key before istiod starts
+  (see the keys' README). Bring-up applies the mesh after cert-manager, and
+  waits for istiod before Tidewell's services' Pods are made.
+- **The self-checks' own account.** T14's self-check must read the sidecars'
+  Envoy statistics with `kubectl exec`, which the grant may not do. So the
+  cluster has a service account of the workbench's,
+  `kube-system/workbench-self-check`, that may only read Pods and exec into
+  them in `booking` and `notify` (`clients/tidewell/cluster/base/self-check.yaml`).
+  `make check` mints it an hour's token (`scripts/cluster self-check-token`)
+  and hands it to the self-checks in their environment only
+  (`self_check_kubectl`, `checks/lib.sh`, writes it only to a temporary
+  kubeconfig for each call, removed afterwards); no sweep uses it, and it is
+  in no volume or file the sweeper keeps.
 - **Keys.** Every key and certificate in a Secret is committed, under
   `clients/tidewell/throwaway-keys/cluster/`, and loaded by `scripts/cluster`.
   That includes the certificate cert-manager issues for `app.tidewell.test`:
@@ -526,6 +553,8 @@ clients/harrow-vale/throwaway-keys/tallowquill/  H12's vendor keystore, mounted 
 throwaway-keys/                the workbench's own: its CA, which the sweeper trusts, and the forge's certificate
 clients/<client>/hosts/<host>/stage-apply  writes a staged host's config for its client's stage
 clients/tidewell/cluster/      Tidewell's kind cluster: its kind config, base/ objects and stages/
+clients/tidewell/cluster/mesh/ Tidewell's service mesh, Istio, rendered from its charts; render
+                               writes the manifests and checks them (make lint)
 scripts/cluster                brings Tidewell's cluster up and down (make up, make down)
 scripts/fetch                  downloads pinned kind and manifests into .tools/, checksummed,
                                and clones the unplanted codebases at their pins

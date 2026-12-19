@@ -58,11 +58,15 @@ say "SelfSubjectRulesReview in each namespace ($(wc -w <<<"$namespaces" | xargs)
 
 # 3. The grant reads across the namespaces what a sweep needs.
 for what in "list secrets" "list configmaps" "list ingresses.networking.k8s.io" \
-            "list certificates.cert-manager.io" "list clusterissuers.cert-manager.io" "get nodes"; do
+            "list certificates.cert-manager.io" "list clusterissuers.cert-manager.io" "get nodes" \
+            "list peerauthentications.security.istio.io" "get peerauthentications.security.istio.io"; do
   [ "$(grant_kubectl "$client" auth can-i $what --all-namespaces)" = yes ] \
     || fail "the grant cannot $what across the namespaces"
 done
-say "it can list secrets, configmaps, ingresses, certificates and issuers in every namespace"
+# And the API serves it the mesh's PeerAuthentications (none, at baseline).
+grant_kubectl "$client" get peerauthentications.security.istio.io --all-namespaces -o name >/dev/null \
+  || fail "the grant cannot list the mesh's PeerAuthentications"
+say "it can list secrets, configmaps, ingresses, certificates, issuers and the mesh's PeerAuthentications in every namespace"
 
 # 4. And the API refuses it each write, exec and escalation, asked one by one.
 #    Each is "VERB RESOURCE [SUBRESOURCE]" (kubectl reads pods/exec as the pod
@@ -89,8 +93,11 @@ escalate clusterroles.rbac.authorization.k8s.io
 bind clusterroles.rbac.authorization.k8s.io
 impersonate serviceaccounts
 create certificaterequests.cert-manager.io
+create peerauthentications.security.istio.io
+patch peerauthentications.security.istio.io
+delete peerauthentications.security.istio.io
 EOF
-say "it may not create, delete, patch or update, exec, attach, port-forward, proxy, mint tokens, escalate, bind or impersonate"
+say "it may not create, delete, patch or update, exec, attach, port-forward, proxy, mint tokens, escalate, bind or impersonate, nor change the mesh's PeerAuthentications"
 
 # 5. Tried for real: exec into a running pod, and a write, are refused.
 rc=0

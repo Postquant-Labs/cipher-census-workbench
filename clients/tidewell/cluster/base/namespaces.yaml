@@ -1,14 +1,25 @@
-# Tidewell Scheduling's namespaces. ingress-nginx and cert-manager bring their
-# own.
+# Tidewell Scheduling's namespaces. ingress-nginx, cert-manager and Istio
+# bring their own.
+#
+# booking and notify are in Tidewell's service mesh (T14): labelled for
+# istiod's revision 1-31-5 (clients/tidewell/cluster/mesh/), whose sidecar
+# injector gives every Pod in them an Envoy sidecar, so booking-api's calls
+# to notify-svc go over the mesh's mTLS. No other namespace is labelled, so
+# nothing else is injected: ingress-nginx, cert-manager, the control plane
+# and pq-edge stay outside the mesh.
 apiVersion: v1
 kind: Namespace
 metadata:
   name: booking # booking-api, behind app.tidewell.test
+  labels:
+    istio.io/rev: 1-31-5
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: notify # notify-svc
+  labels:
+    istio.io/rev: 1-31-5
 ---
 apiVersion: v1
 kind: Namespace

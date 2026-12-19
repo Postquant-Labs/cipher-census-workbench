@@ -1,0 +1,76 @@
+# The workbench's own account for the self-checks that must look inside a
+# running Pod, which Tidewell's grant may not (it has no pods/exec, and must
+# not). T14's self-check reads the mesh's sidecars' Envoy statistics, which
+# only the sidecar itself serves (`pilot-agent request GET stats`, through
+# `kubectl exec`).
+#
+# It is not Tidewell's, and not a grant: no sweep uses it, and the sweeper
+# holds no credential for it. `make check` mints a token for it, valid for an
+# hour (scripts/cluster self-check-token), and hands it to that run's
+# self-checks alone, in their environment, written only to a temporary
+# kubeconfig for each call and removed afterwards (checks/lib.sh,
+# self_check_kubectl). Its token is never in a Secret, so the
+# grant's own token stays the only one in the cluster
+# (checks/tidewell/grant-service-account.sh).
+#
+# It may only list and read Pods, and exec into them, in the mesh's two
+# namespaces, booking and notify.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: workbench-self-check
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workbench-self-check
+  namespace: booking
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workbench-self-check
+  namespace: booking
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workbench-self-check
+subjects:
+  - kind: ServiceAccount
+    name: workbench-self-check
+    namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: workbench-self-check
+  namespace: notify
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: workbench-self-check
+  namespace: notify
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: workbench-self-check
+subjects:
+  - kind: ServiceAccount
+    name: workbench-self-check
+    namespace: kube-system

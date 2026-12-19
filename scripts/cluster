@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cluster: Tidewell Scheduling's Kubernetes cluster, a one-node kind cluster
-# with ingress-nginx and cert-manager, part of the workbench (`make up`,
-# `make down`). Runs on the presenter's machine.
+# with ingress-nginx, cert-manager and Istio (its service mesh), part of the
+# workbench (`make up`, `make down`). Runs on the presenter's machine.
 #
 #   scripts/cluster up            create the cluster if it is not there, bring
 #                                 it to the client's recorded stage, and hand
@@ -15,6 +15,10 @@
 #   scripts/cluster status        print the cluster's pods and events
 #   scripts/cluster leftovers     print what `down` should have removed and
 #                                 did not (nothing, normally)
+#   scripts/cluster self-check-token
+#                                 print an hour's token for the self-checks'
+#                                 own account (`make check`), or nothing if
+#                                 the cluster is not running
 #
 # COMPOSE is the workbench's `docker compose` command and PROJECT its project
 # name (the Makefile sets both). The cluster is named after the project
@@ -228,6 +232,7 @@ build_images() {
     ! grep -q '@image' <<<"$doc" || die "$dir/$manifest: an @image placeholder is left"
     apply <<<"$doc"
     kubectl -n "$ns" rollout status "deployment/$repo" --timeout=300s >/dev/null
+    remesh "$ns" "$repo"
     say "$ns/$repo runs $tag"
   done
 }
@@ -285,12 +290,63 @@ addons() {
   kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
   kubectl -n cert-manager rollout status deployment/cert-manager deployment/cert-manager-cainjector \
     deployment/cert-manager-webhook --timeout=300s
+
+  mesh
+}
+
+# mesh: Tidewell's service mesh (T14), Istio in sidecar mode, from the
+# committed renderings of Istio's charts (clients/tidewell/cluster/mesh/,
+# made by its render script): the base chart, then each istiod revision.
+# Waits until each istiod serves, so its sidecar injector is there before
+# Tidewell's services' Pods are made (build_images): its webhook fails a Pod
+# it cannot reach.
+#
+# Istio's CA is istiod's own self-signed one, as Istio makes it by default
+# (RSA-2048, O=cluster.local, ten years), but made once and committed
+# (throwaway-keys/cluster/istio-ca.*, ADR-0002) and loaded as the Secret
+# istiod keeps it in, istio-system/istio-ca-secret, before istiod starts:
+# istiod uses the one it finds there rather than making a new one on every
+# bring-up (wait_ready fails if it did not).
+mesh() {
+  local f istiod
+  say "Istio, Tidewell's service mesh: $(cd "$dir/mesh" && echo istiod-*.yaml | sed 's/\.yaml//g')"
+  for f in "$dir"/mesh/istio-base-*.yaml; do
+    apply upstream <"$f"
+  done
+  printf 'apiVersion: v1\nkind: Secret\ntype: istio.io/ca-root\nmetadata:\n  name: istio-ca-secret\n  namespace: istio-system\ndata:\n  ca-cert.pem: %s\n  ca-key.pem: %s\n  root-cert.pem: %s\n  cert-chain.pem: ""\n  key.pem: ""\n' \
+    "$(b64 "$keys/istio-ca.crt")" "$(b64 "$keys/istio-ca.key")" "$(b64 "$keys/istio-ca.crt")" | apply
+  for f in "$dir"/mesh/istiod-*.yaml; do
+    apply upstream <"$f"
+  done
+  for f in "$dir"/mesh/istiod-*.yaml; do
+    istiod=$(basename "$f" .yaml) # its Deployment, istiod-<revision>
+    kubectl -n istio-system rollout status "deployment/$istiod" --timeout=300s
+  done
+}
+
+# remesh NAMESPACE DEPLOYMENT: restarts DEPLOYMENT if any of its Pods does not
+# run the sidecar of the istiod revision NAMESPACE is labelled for
+# (istio.io/rev). The injector records the revision that injected a Pod in
+# its sidecar.istio.io/status annotation ("revision":"1-31-5"). A Pod made
+# before its namespace was labelled has none, and only a new Pod is
+# injected. Does nothing in a namespace outside the mesh.
+remesh() {
+  local ns=$1 deploy=$2 want stale
+  want=$(kubectl get namespace "$ns" -o jsonpath='{.metadata.labels.istio\.io/rev}')
+  [ -n "$want" ] || return 0
+  stale=$(kubectl -n "$ns" get pods -l "app=$deploy" -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}} {{index .metadata.annotations "sidecar.istio.io/status"}}{{"\n"}}{{end}}{{end}}' \
+            | awk -v want="\"revision\":\"$want\"" 'index($0, want) == 0 { print $1 }')
+  [ -n "$stale" ] || return 0
+  say "$ns/$deploy: $(xargs <<<"$stale") not on the $want sidecar; restarting"
+  kubectl -n "$ns" rollout restart "deployment/$deploy" >/dev/null
+  kubectl -n "$ns" rollout status "deployment/$deploy" --timeout=300s >/dev/null
 }
 
 workloads() {
-  say "Tidewell's namespaces, grant, issuer, Secrets and pq-edge"
+  say "Tidewell's namespaces, grant, issuer, Secrets and pq-edge, and the self-checks' account"
   apply <"$dir/base/namespaces.yaml"
   apply <"$dir/base/grant.yaml"
+  apply <"$dir/base/self-check.yaml"
   # Every key and certificate is committed (ADR-0002), the cert-manager
   # issuer's CA's included.
   {
@@ -346,6 +402,11 @@ wait_ready() {
     || die "cert-manager replaced the committed app.tidewell.test certificate in booking/app-tls; it must match the app-tls Certificate's spec"
   [ -z "$(kubectl -n booking get certificaterequests -o name)" ] \
     || die "cert-manager requested a new certificate for booking/app-tls; it must keep the committed one"
+  # istiod uses the committed CA (mesh): the root it hands the mesh's
+  # namespaces is the committed one, not one it made itself.
+  got=$(kubectl -n booking get configmap istio-ca-root-cert -o jsonpath='{.data.root-cert\.pem}') || got=
+  [ "$got" = "$(cat "$keys/istio-ca.crt")" ] \
+    || die "istiod's root certificate (booking/istio-ca-root-cert) is not the committed istio-ca.crt: istiod made its own CA; run make down, then make up"
   # ingress-nginx's leader writes the Ingresses' status, after a rollout once
   # it is elected: wait until every Ingress publishes $ingress_address.
   for ((i = 0; ; i++)); do
@@ -490,11 +551,24 @@ leftovers() {
   [ ! -e "$admin_kubeconfig" ] || echo "file $admin_kubeconfig"
 }
 
+# self_check_token: prints a token, valid for an hour, for the workbench's
+# self-check account (clients/tidewell/cluster/base/self-check.yaml), which
+# `make check` hands to the self-checks; prints nothing if the cluster is not
+# running, or if it has no such account (a cluster brought up before it was
+# added: make up adds it), saying so, so the other self-checks still run and
+# only those that need it fail, saying so.
+self_check_token() {
+  [ "$(docker inspect -f '{{.State.Running}}' "$node" 2>/dev/null || true)" = true ] || return 0
+  kubectl -n kube-system create token workbench-self-check --duration=1h \
+    || echo "scripts/cluster: could not mint a token for the self-check account (make up adds it)" >&2
+}
+
 case ${1-} in
   up) up ;;
   stage) [ $# -eq 2 ] || die "usage: scripts/cluster stage STAGE"; stage "$2" ;;
   down) down ;;
   status) status ;;
   leftovers) leftovers ;;
-  *) die "usage: scripts/cluster up|stage STAGE|down|status|leftovers" ;;
+  self-check-token) self_check_token ;;
+  *) die "usage: scripts/cluster up|stage STAGE|down|status|leftovers|self-check-token" ;;
 esac

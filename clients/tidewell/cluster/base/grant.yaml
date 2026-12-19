@@ -68,6 +68,11 @@ rules:
   - apiGroups: [certificates.k8s.io]
     resources: [certificatesigningrequests]
     verbs: [get, list]
+  # The service mesh's (Istio's) mTLS policy: whether a meshed workload also
+  # accepts plaintext.
+  - apiGroups: [security.istio.io]
+    resources: [peerauthentications]
+    verbs: [get, list]
   - apiGroups: [admissionregistration.k8s.io]
     resources: [mutatingwebhookconfigurations, validatingwebhookconfigurations]
     verbs: [get, list]

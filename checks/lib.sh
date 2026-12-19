@@ -371,6 +371,39 @@ grant_kubectl() {
   return "$rc"
 }
 
+# self_check_kubectl CLIENT KUBECTL-ARGS...
+# Runs `kubectl KUBECTL-ARGS...` as the workbench's own self-check account in
+# CLIENT's cluster, not through the grant: for what a self-check must see
+# inside a running Pod (`kubectl exec`), which the grant may not do. The
+# account may only read Pods and exec into them, in the namespaces its Roles
+# name (clients/tidewell/cluster/base/self-check.yaml). Its token is minted
+# for each `make check` and handed to the self-checks in the environment, as
+# <CLIENT>_SELF_CHECK_TOKEN (TIDEWELL_SELF_CHECK_TOKEN), and written only to
+# a temporary kubeconfig for this call, removed afterwards. The
+# API server and its CA are the grant's kubeconfig's.
+self_check_kubectl() {
+  local client=$1 grant=$KUBECONFIGS_DIR/$1 var token dir rc=0
+  shift
+  var=$(tr '[:lower:]-' '[:upper:]_' <<<"$client")_SELF_CHECK_TOKEN
+  token=${!var-}
+  if [ -z "$token" ]; then
+    echo "no self-check token for $client in $var (run the self-checks with make check, with its cluster up)" >&2
+    return 1
+  fi
+  if [ ! -s "$grant" ]; then
+    echo "no kubeconfig for $client at $grant (is its cluster up? make up)" >&2
+    return 1
+  fi
+  dir=$(mktemp -d)
+  KUBECONFIG=$grant kubectl config view --raw --minify -o json \
+    | jq --arg token "$token" '.users = [{name: "self-check", user: {token: $token}}]
+        | .contexts[0].context.user = "self-check"' >"$dir/kubeconfig" \
+    || { rm -rf "$dir"; echo "could not read $grant" >&2; return 1; }
+  KUBECONFIG=$dir/kubeconfig kubectl --cache-dir "$dir/cache" --request-timeout=30s "$@" || rc=$?
+  rm -rf "$dir"
+  return "$rc"
+}
+
 # Workloads built from staged codebases -----------------------------------
 #
 # A client's service in its cluster runs an image the workbench built from
@@ -409,6 +442,52 @@ prove_staged_workload() {
         | "\(.metadata.name): \([.status.containerStatuses[]? | "\(.image) ready=\(.ready)"] | join(", "))"' <<<"$pods")
   [ -z "$bad" ] || fail "$ns/$repo has pods not running $want, ready: $bad"
   say "$ns/$repo runs $want, built from $client/$repo at its $stage head; $(jq length <<<"$pods") pod(s), all ready"
+}
+
+# Signing in to booking-api -----------------------------------------------
+#
+# booking-api, at https://app.tidewell.test, takes a session token signed
+# with its own key (RS256, the RSA key in the booking/booking-jwt Secret). A
+# self-check that must call it signs one itself, with that key read through
+# the grant.
+
+# booking_session_key DIR
+# Writes Tidewell's CA (from the booking/app-tls Secret), to verify
+# app.tidewell.test with, to DIR/tidewell-ca.crt, and booking-api's signing
+# key (from the booking/booking-jwt Secret) to DIR/booking-jwt.key, both read
+# through the grant; fails unless the key is the committed
+# throwaway-keys/cluster/booking-jwt.key, whose public key's SHA-256
+# clients/tidewell/throwaway-keys/README.md gives.
+booking_session_key() {
+  local dir=$1 committed fingerprint
+  grant_kubectl tidewell -n booking get secret app-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"$dir/tidewell-ca.crt" \
+    || fail "the grant cannot read booking/app-tls's CA"
+  grant_kubectl tidewell -n booking get secret booking-jwt -o jsonpath='{.data.private\.pem}' | base64 -d >"$dir/booking-jwt.key" \
+    || fail "the grant cannot read booking/booking-jwt's key"
+  committed=a60e09369b5a7ef4a149dcb2738eb897d589c7beabdedf2b10b407f7592d853a
+  fingerprint=$(openssl pkey -in "$dir/booking-jwt.key" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
+  [ "$fingerprint" = "$committed" ] \
+    || fail "booking/booking-jwt's public key SHA-256 is '$fingerprint', not the committed booking-jwt.key's $committed"
+  say "booking/booking-jwt holds the committed booking-jwt.key (public key SHA-256 $committed)"
+}
+
+# b64url: stdin, base64url-encoded without padding, as a JWT's parts are.
+b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+
+# booking_session_token KEY SUBJECT NAME
+# Prints a session token as booking-api issues one (src/auth/tokens.js):
+# RS256 with KEY, its issuer, SUBJECT and NAME, a customer, five minutes' life.
+# Returns non-zero, printing nothing, if it cannot sign one.
+booking_session_token() {
+  local key=$1 sub=$2 name=$3 now header claims signature
+  now=$(date +%s)
+  header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url) || return 1
+  claims=$(jq -cn --argjson now "$now" --arg sub "$sub" --arg name "$name" \
+    '{sub: $sub, name: $name, roles: ["customer"],
+      iss: "https://app.tidewell.test", iat: $now, exp: ($now + 300)}' | b64url) || return 1
+  signature=$(printf '%s.%s' "$header" "$claims" | openssl dgst -sha256 -sign "$key" -binary | b64url) || return 1
+  [ -n "$signature" ] || return 1
+  printf '%s.%s.%s\n' "$header" "$claims" "$signature"
 }
 
 # Discovered targets ------------------------------------------------------

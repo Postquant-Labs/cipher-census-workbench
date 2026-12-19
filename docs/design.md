@@ -14,7 +14,7 @@ The workbench is real, running software and real codebases belonging to fictiona
 | Role | Name | Shape | Grants | Stages |
 |---|---|---|---|---|
 | Service provider | Larkspur Managed IT | Runs the clients' systems and operates the product | n/a | n/a |
-| Fictional client | Tidewell Scheduling | Kubernetes SaaS (`kind`, ingress-nginx, cert-manager, Go and Node services) | `get`/`list` service account with `--discover`; repo token | baseline → mid-migration → migrated |
+| Fictional client | Tidewell Scheduling | Kubernetes SaaS (`kind`, ingress-nginx, cert-manager, an Istio service mesh, Go and Node services) | `get`/`list` service account with `--discover`; repo token | baseline → mid-migration → migrated |
 | Fictional client | Harrow & Vale Logistics | Legacy host estate (containers running sshd, Tomcat, Postfix and nginx; Java and C# repos) | Forced-command SSH key; repo token | baseline → mid-migration → migrated |
 | Fictional client | Quillfeather Florist | One web host and a Python shop | An over-privileged SSH key (refused), then a minimal one; repo token | Single stage |
 

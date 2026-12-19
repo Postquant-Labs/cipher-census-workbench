@@ -43,29 +43,9 @@ prove_staged_workload tidewell booking booking-api "$head"
 # Tidewell's CA, to verify app.tidewell.test with; and booking-api's signing
 # key, to sign a session with.
 ca=$work/tidewell-ca.crt key=$work/booking-jwt.key
-grant_kubectl tidewell -n booking get secret app-tls -o jsonpath='{.data.ca\.crt}' | base64 -d >"$ca" \
-  || fail "the grant cannot read booking/app-tls's CA"
-grant_kubectl tidewell -n booking get secret booking-jwt -o jsonpath='{.data.private\.pem}' | base64 -d >"$key" \
-  || fail "the grant cannot read booking/booking-jwt's key"
-# It is the committed throwaway-keys/cluster/booking-jwt.key: its public
-# key's SHA-256 is the one clients/tidewell/throwaway-keys/README.md gives.
-committed=a60e09369b5a7ef4a149dcb2738eb897d589c7beabdedf2b10b407f7592d853a
-fingerprint=$(openssl pkey -in "$key" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 -r | cut -d' ' -f1)
-[ "$fingerprint" = "$committed" ] \
-  || fail "booking/booking-jwt's public key SHA-256 is '$fingerprint', not the committed booking-jwt.key's $committed"
-say "booking/booking-jwt holds the committed booking-jwt.key (public key SHA-256 $committed)"
-
-# A session token as booking-api issues one (src/auth/tokens.js): RS256, its
-# issuer, a subject, five minutes' life.
-# b64url: stdin, base64url-encoded without padding, as a JWT's parts are.
-b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
-now=$(date +%s)
-jwt_header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
-claims=$(jq -cn --argjson now "$now" \
-  '{sub: "t15-self-check", name: "T15 self-check", roles: ["customer"],
-    iss: "https://app.tidewell.test", iat: $now, exp: ($now + 300)}' | b64url)
-signature=$(printf '%s.%s' "$jwt_header" "$claims" | openssl dgst -sha256 -sign "$key" -binary | b64url)
-token=$jwt_header.$claims.$signature
+booking_session_key "$work"
+token=$(booking_session_token "$key" t15-self-check "T15 self-check") \
+  || fail "could not sign a session token with booking/booking-jwt's key"
 
 app=https://app.tidewell.test
 # api [CURL ARGS]: curl, verifying app.tidewell.test with Tidewell's CA, with
