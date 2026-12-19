@@ -1,7 +1,7 @@
 # Including open-source projects
 
 Date: 2026-12-15
-Status: Accepted
+Status: Accepted. The notice rule is superseded by ADR-0009: maintainers are not given notice.
 
 An **unplanted codebase** is someone else's real project, shown on a public workbench that demonstrates the licensed product, and its findings are published. These rules govern every unplanted codebase, those on the workbench now and any added later.
 
