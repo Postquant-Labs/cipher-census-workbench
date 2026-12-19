@@ -437,8 +437,9 @@ and fails if its node, its network or its admin kubeconfig is left.
   (`prune_peer_authentications`), and `make reset` removes `notify`'s.
 - **The self-checks' own account.** T14's and T16's self-checks must read the
   sidecars' Envoy statistics with `kubectl exec`, which the grant may not do,
-  T16's must send plaintext from a Pod outside the mesh, and T17's must run
-  notify-svc's own binary in its container, to export its delivery log. So
+  T16's must send plaintext from a Pod outside the mesh, and T17's and
+  T18's must run notify-svc's own binary in its container, to export its
+  delivery log and to seal an SMS job. So
   the cluster has a service account of the workbench's,
   `kube-system/workbench-self-check`, that may only read Pods and exec into
   them in `booking`, `notify` and `workbench-probe`
@@ -521,7 +522,7 @@ and fails if its node, its network or its admin kubeconfig is left.
   commit and the stage, and booking-api reports the commit, its Node and its
   OpenSSL at `https://app.tidewell.test/version`. The Dockerfiles are the
   workbench's, not the codebases', so nothing in a repository names the
-  release an image runs on. The T01, T02, T11, T12, T13, T15 and T17 self-checks prove, through
+  release an image runs on. The T01, T02, T11, T12, T13, T15, T17 and T18 self-checks prove, through
   the grant, that each Deployment runs the image built from its stage's head
   and is ready (`prove_staged_workload`, `checks/lib.sh`). The forge is
   seeded before the cluster comes up, for that.

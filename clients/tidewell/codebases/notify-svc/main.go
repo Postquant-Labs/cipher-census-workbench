@@ -4,6 +4,9 @@
 //
 // `notify-svc export-deliveries TICKET` prints the delivery log, sealed for
 // the operations team (internal/export), for a support ticket.
+// `notify-svc sms-job TO TEXT` prints an SMS job sealed for the SMS sender
+// worker (internal/sms), as it goes onto the worker's queue, to send one by
+// hand.
 package main
 
 import (
@@ -21,6 +24,7 @@ import (
 
 	"github.com/tidewell/notify-svc/internal/auth"
 	"github.com/tidewell/notify-svc/internal/export"
+	"github.com/tidewell/notify-svc/internal/sms"
 	"github.com/tidewell/notify-svc/internal/webhook"
 )
 
@@ -39,6 +43,20 @@ func main() {
 			os.Exit(2)
 		}
 		sealed, err := deliveries.SealedExport(os.Args[2])
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(sealed); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "sms-job" {
+		if len(os.Args) != 4 || os.Args[2] == "" || os.Args[3] == "" {
+			fmt.Fprintln(os.Stderr, "usage: notify-svc sms-job TO TEXT")
+			os.Exit(2)
+		}
+		sealed, err := sms.SealJob(sms.Job{To: os.Args[2], Text: os.Args[3]})
 		if err != nil {
 			log.Fatal(err)
 		}

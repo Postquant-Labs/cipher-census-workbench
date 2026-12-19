@@ -8,7 +8,10 @@
 # migrated. So is its receipt signing (T12), internal/webhook/receipt.go:
 # round-3 Dilithium from CIRCL, then ML-DSA-65 from the same CIRCL at
 # migrated. And its delivery-log export (T17), internal/export/seal.go, the
-# same at every stage: X25519 through golang.org/x/crypto/curve25519.
+# same at every stage: X25519 through golang.org/x/crypto/curve25519. And
+# its SMS jobs (T18), internal/sms/seal.go, the same at every stage: HPKE
+# with ML-KEM-768 + X25519 from the standard library's crypto/hpke, new in
+# Go 1.26, so no module is added for it.
 #
 # It needs no lock of the workbench's, unlike booking-api: the codebase's
 # go.mod and go.sum, the same at every stage, fix every module and its hash;

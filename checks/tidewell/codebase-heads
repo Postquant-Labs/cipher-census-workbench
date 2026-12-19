@@ -8,6 +8,6 @@
 booking-api baseline 586e692ffec3281b3e59ea48a26cbdf16696f1d6
 booking-api mid-migration 6920fe160578dc0d6b3ad6c76d2bc33ba54ec23c
 booking-api migrated 6920fe160578dc0d6b3ad6c76d2bc33ba54ec23c
-notify-svc baseline 16ce214011af28a1ac651c53cc61fdddbe5d687a
-notify-svc mid-migration 16ce214011af28a1ac651c53cc61fdddbe5d687a
-notify-svc migrated 45af5a4922ce0b2d2a0faa6ac262696559b7431c
+notify-svc baseline 944f585679deeea1070f4c8b296d718b64979945
+notify-svc mid-migration 944f585679deeea1070f4c8b296d718b64979945
+notify-svc migrated 6ed3c75689688bff363d4f19d26a07593b4038a5

@@ -82,6 +82,9 @@ services:
       # self-check opens an export the running notify-svc sealed to it, with
       # openssl.
       - ./clients/tidewell/throwaway-keys/ops:/workbench/client-keys/tidewell/ops:ro
+      # Tidewell's SMS sender worker's HPKE key (T18): its self-check opens an
+      # SMS job the running notify-svc sealed to it, with openssl.
+      - ./clients/tidewell/throwaway-keys/sms-sender:/workbench/client-keys/tidewell/sms-sender:ro
     depends_on:
       qf-web01:
         condition: service_healthy

@@ -4,7 +4,7 @@
 # (/etc/notify-mtls).
 #
 # Its code (Go) is on the forge, as tidewell/notify-svc (T02, T08, T12,
-# T17). Its image
+# T17, T18). Its image
 # is built from that codebase as the forge holds it at the client's stage,
 # and loaded into the cluster (scripts/cluster, build_images): @image@ and
 # @image-id@ are filled in there, with tidewell.test/notify-svc:<stage>-<forge
@@ -18,7 +18,10 @@
 # It writes its delivery log (each event it takes) to /var/lib/notify, an
 # emptyDir, and `notify-svc export-deliveries TICKET`, run in its container,
 # prints the log sealed to the operations team's X25519 key (T17, whose
-# self-check runs it there).
+# self-check runs it there). `notify-svc sms-job TO TEXT`, run there too,
+# prints an SMS job sealed to the SMS sender worker's key with HPKE and
+# ML-KEM-768 + X25519 (T18, whose self-check runs it there). No SMS sender
+# worker runs on the workbench.
 apiVersion: v1
 kind: ConfigMap
 metadata:

@@ -38,6 +38,7 @@ by its full index line.
 | `tw-billing01/legacy-billing.tidewell.test.key`, `tw-billing01/legacy-billing.tidewell.test.crt` | RSA-2048 key and its self-signed certificate for `legacy-billing.tidewell.test`, valid to 2036 | `tw-billing01` nginx | none (T09's discovered target) |
 | `booking-api/dev-jwt.pem` | RSA-2048 private key (PKCS#8 PEM), public key SHA-256 `b0:ed:2f:68:c7:68:4b:ea:14:26:5b:bf:11:63:4d:48:da:4e:e4:95:a3:f2:4d:e0:04:77:6e:73:53:c3:87:ba` | the `booking-api` codebase's `config/dev-jwt.pem`, a symbolic link to it, which forge-seed commits as a file; deleted at `mid-migration` | T07 |
 | `ops/delivery-export.key`, `ops/delivery-export.pub` | X25519 private key (PKCS#8 PEM) and its public key (SPKI PEM), public key SHA-256 (DER) `44:b7:0a:d8:ff:5e:0a:13:fe:77:7d:6f:1e:17:ab:b1:41:37:8f:b3:08:2d:3d:6a:fe:b0:59:a1:b1:6c:b2:fe` | Tidewell's operations team's delivery-log export key. Its public half, raw and base64, is `OpsRecipient` in the `notify-svc` codebase (`internal/export/seal.go`), which notify-svc seals exports to; the private key is in neither the codebase nor the cluster. Mounted read-only in the sweeper at `/workbench/client-keys/tidewell/ops/`, where the T17 self-check opens an export the running notify-svc sealed, with `openssl` | T17 |
+| `sms-sender/sms-jobs.key`, `sms-sender/sms-jobs.pub` | MLKEM768-X25519 (X-Wing, draft-ietf-hpke-pq) private key, its 32-byte seed, base64, and its public key, ML-KEM-768's encapsulation key (1184 bytes) then X25519's (32), base64; public key SHA-256 (raw) `66:ad:ba:cb:a4:ca:e5:ab:7d:a1:e7:e8:cb:aa:e5:2d:8c:37:bd:c9:b9:6c:2c:fd:3d:80:58:31:1f:46:53:1c` | Tidewell's SMS sender worker's key. Its public half is `SenderWorker` in the `notify-svc` codebase (`internal/sms/seal.go`), which notify-svc seals SMS jobs to with HPKE; the private key is in neither the codebase nor the cluster. Mounted read-only in the sweeper at `/workbench/client-keys/tidewell/sms-sender/`, where the T18 self-check opens a job the running notify-svc sealed, with `openssl` | T18 (a negative control) |
 
 **The ingress certificate and cert-manager.** cert-manager issues
 `app.tidewell.test`'s certificate (the `app-tls` Certificate in
@@ -49,7 +50,7 @@ same DNS names, the same issuer, ten years), so cert-manager keeps them: the
 Certificate is ready and no CertificateRequest is made. `scripts/cluster up`
 fails if cert-manager issues anyway.
 
-Generated once, with OpenSSL 3.5 (`ops/`, with OpenSSL 3.6), by:
+Generated once, with OpenSSL 3.5 (`ops/` and `sms-sender/`, with OpenSSL 3.6), by:
 
 ```sh
 cd cluster
@@ -113,6 +114,21 @@ openssl genpkey -algorithm X25519 -out delivery-export.key
 openssl pkey -in delivery-export.key -pubout -out delivery-export.pub
 # notify-svc's OpsRecipient: the raw public key, base64.
 openssl pkey -in delivery-export.key -pubout -outform DER | tail -c 32 | base64
+
+cd ../sms-sender
+openssl rand 32 | base64 >sms-jobs.key
+# The public key, as X-Wing derives it from the seed (Go's crypto/hpke makes
+# the same): SHAKE256 expands the seed into ML-KEM-768's seed (d || z, 64
+# bytes) and X25519's private key (32 bytes). notify-svc's SenderWorker is
+# this file's text.
+x=$(base64 -d <sms-jobs.key | openssl dgst -shake256 -xoflen 96 -binary | xxd -p | tr -d '\n')
+openssl genpkey -algorithm ML-KEM-768 -pkeyopt hexseed:"${x:0:128}" -out /tmp/mlkem.pem
+printf '302e020100300506032b656e04220420%s' "${x:128:64}" | xxd -r -p \
+  | openssl pkey -inform DER -out /tmp/x25519.pem
+{ openssl pkey -in /tmp/mlkem.pem -pubout -outform DER | tail -c 1184
+  openssl pkey -in /tmp/x25519.pem -pubout -outform DER | tail -c 32; } | base64 | tr -d '\n' >sms-jobs.pub
+echo >>sms-jobs.pub
+rm /tmp/mlkem.pem /tmp/x25519.pem
 ```
 
 **The API server's certificate.** The sweeper reaches the API server at
