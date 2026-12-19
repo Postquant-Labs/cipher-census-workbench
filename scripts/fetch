@@ -62,6 +62,7 @@ pinned() {
       # release's istio-<version>-linux-amd64.tar.gz.sha256.
       case ${1#istio-} in
         1.31.5) sum=043cd2de1613a7e17a9bc8337b9b382c7901ed8d4d83dc88325b816bedd8f17f ;;
+        1.32.1) sum=8bacf029d2aa34503d0af3ed90e4fb1d2721d461840aa4557c0e858a0e3abb50 ;;
         *) die "no pinned Istio release ${1#istio-}" ;;
       esac
       echo "https://github.com/istio/istio/releases/download/${1#istio-}/$1-linux-amd64.tar.gz $sum $1-linux-amd64.tar.gz"

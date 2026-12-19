@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # render: Tidewell's service mesh, Istio in sidecar mode, rendered from
-# Istio's own Helm charts at a pinned release into the manifests committed
-# beside this script, which scripts/cluster applies (`make up`). The
+# Istio's own Helm charts at each pinned release into the manifests
+# committed beside this script, which scripts/cluster applies as each stage's
+# list names them (clients/tidewell/cluster/stages/<stage>/mesh): 1.31.5,
+# then 1.32.1 beside it, then 1.32.1 alone, Tidewell's canary upgrade. The
 # version is the planted fact (T14: the mesh's mTLS key exchange is set by
 # its Envoy), so it is pinned the way Tidewell's images are: the release
 # archive by SHA-256 (scripts/fetch istio-<version>), the charts' values
@@ -16,13 +18,14 @@
 #
 # Each rendering is one Helm release, `helm template` of one chart:
 #   istio-base-<version>.yaml   the base chart (Istio's CRDs, its reader
-#                               account and the default validating webhook),
-#                               with the istio-system namespace before it
+#                               account and the default validating webhook,
+#                               served by <version>'s own revision), with
+#                               the istio-system namespace before it
 #   istiod-<revision>.yaml      the istiod chart, installed as a revision:
 #                               <version> with dots as dashes (1-31-5). Its
 #                               sidecar injector injects only Pods in a
 #                               namespace labelled istio.io/rev=<revision>
-#                               (clients/tidewell/cluster/base/namespaces.yaml),
+#                               (clients/tidewell/cluster/stages/*/namespaces.yaml),
 #                               so a second revision can be installed beside
 #                               it and namespaces moved to it one by one: a
 #                               canary upgrade, as Istio recommends.
@@ -47,16 +50,18 @@ KUBE_VERSION=v1.35.8
 # multi-platform index digest of docker.io/istio/<image>:<version>, from
 # `docker buildx imagetools inspect`). Istio's other registry, gcr.io/istio-release,
 # no longer serves anonymous pulls.
-VERSIONS=(1.31.5)
+VERSIONS=(1.31.5 1.32.1)
 pilot_digest() {
   case $1 in
     1.31.5) echo sha256:003dcc55825e30df4a77160a6398eee3abfb435ecb30ea13b10210f966d12094 ;;
+    1.32.1) echo sha256:7ab71cdb23ece0dfb2af6a517e370f1d78499c28325248131e72dbd009cc636f ;;
     *) die "no pinned pilot image for Istio $1" ;;
   esac
 }
 proxy_digest() {
   case $1 in
     1.31.5) echo sha256:3a859d99ee5716a74a858769ea458c8324fa4f4b284ed34dacb4ea57393edeef ;;
+    1.32.1) echo sha256:1fff279f1949f8739496a194dd7ea73745303f6d20d0abff5d7fdb7ce5411384 ;;
     *) die "no pinned proxyv2 image for Istio $1" ;;
   esac
 }
