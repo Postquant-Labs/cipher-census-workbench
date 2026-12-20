@@ -38,6 +38,7 @@ usage="usage: make sweep CLIENT=<client> [STAGE=<stage>] CENSUS_BIN=<path> CENSU
 
 # The binary and the licence, before anything else: sets bin and license.
 . scripts/census-inputs.sh
+. scripts/context-file.sh
 
 client=${1-}
 stage=${2-}
@@ -47,6 +48,21 @@ shopt -s nullglob
 definitions=("clients/$client/sweeps/"*.yaml)
 shopt -u nullglob
 [ "${#definitions[@]}" -gt 0 ] || die "clients/$client/sweeps/ has no sweep definition"
+
+# Each definition's context file (its `context:`, relative to it), and its
+# place in the sweeper: there, clients/<client>/ is the sweep's directory and
+# sweeps/ is definitions/, so the file is at the same place relative to the
+# definition.
+context_files=() context_places=()
+for definition in "${definitions[@]}"; do
+  path=$(context_field "$definition")
+  [ -n "$path" ] || continue
+  file=$(dirname "$definition")/$path
+  at=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+  place=${at#"$root/clients/$client/"}
+  case $place in sweeps/*) place=definitions/${place#sweeps/} ;; esac
+  context_files+=("$file") context_places+=("$place")
+done
 
 [ -n "${COMPOSE-}" ] || die "COMPOSE is not set (run it with make sweep)"
 read -ra compose <<<"$COMPOSE"
@@ -92,6 +108,10 @@ cp "$bin" "$tmp/in/census"
 install -m 600 "$license" "$tmp/in/license.lic"
 cp sweeper/sweep-run "$tmp/in/sweep-run"
 cp "${definitions[@]}" "$tmp/in/definitions/"
+for i in "${!context_files[@]}"; do
+  mkdir -p "$(dirname "$tmp/in/${context_places[$i]}")"
+  cp "${context_files[$i]}" "$tmp/in/${context_places[$i]}"
+done
 [ -d "$out/ledger" ] && cp -R "$out/ledger/." "$tmp/in/ledger/"
 
 work=/var/lib/census-sweep

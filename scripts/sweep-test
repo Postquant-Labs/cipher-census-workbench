@@ -57,6 +57,13 @@ case $command in
     fi
     # What the definition grants, its comments left out.
     grants=$(sed 's/^ *#.*//; s/ #.*//' "$definition" | sed -n '/^grants:/,$p')
+    # Its context file, relative to it, as the product reads it.
+    context=$(sed -n 's/^context: *//p' "$definition" | sed 's/ #.*//')
+    if [ -n "$context" ]; then
+      [ -f "$(dirname "$definition")/$context" ] || { echo "stub census: no context file $context" >&2; exit 4; }
+      grants="context $(cat "$(dirname "$definition")/$context")
+$grants"
+    fi
     mkdir -p "$out"
     for f in sweep-result.json cbom.cdx.json report.md report.html; do echo "$grants" >"$out/$f"; done
     [ -n "$ledger" ] || exit 0
@@ -95,6 +102,7 @@ STUB
 cat >"$tmp/compose" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+echo "$*" >>"$STUB/compose-calls"
 case "$*" in
   "ps --status running --services") echo sweeper; exit 0 ;;
   "--progress quiet run --rm --no-deps -T stage-store "*) shift 7; cd "$STAGES"; exec "$@" ;;
@@ -199,3 +207,20 @@ sweep harrow-vale
 grep -q '^progress of Harrow & Vale Logistics$' "$run/progress/progress.md" || fail "no progress report after two sweeps of harrow-vale's estate"
 grep -qE "\( *2 sweeps in the ledger\)" "$tmp/log" || fail "census progress did not count two sweeps of harrow-vale"
 ok "two sweeps of harrow-vale's estate are two sweeps in the ledger"
+
+# A sweep definition's context file ------------------------------------------
+
+# with_context PATH: harrow-vale's estate.yaml, as committed, naming PATH as
+# its context file.
+with_context() {
+  { printf 'context: %s # the client context\n' "$1"; cat "$root/clients/harrow-vale/sweeps/estate.yaml"; } \
+    >"$wb/clients/harrow-vale/sweeps/estate.yaml"
+}
+
+echo "== make sweep carries a definition's context file into the sweeper"
+printf 'harrow-vale-context' >"$wb/clients/harrow-vale/context.yaml"
+with_context ../context.yaml
+sweep harrow-vale
+grep -qx 'context harrow-vale-context' "$run/estate/sweep-result.json" \
+  || fail "estate.yaml was not swept with its context file, at ../context.yaml from it"
+ok "context: ../context.yaml is at ../context.yaml from the definition, in the sweeper"
