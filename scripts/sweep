@@ -10,21 +10,25 @@
 # CENSUS_BIN), CENSUS_LICENSE_PATH the licence file it runs under (from
 # CENSUS_LICENSE), and COMPOSE the workbench's `docker compose` command.
 #
-# 1. Refuses a definition whose context file (its `context:`, a path relative
-#    to it) does not exist, is named by an absolute path, or lies outside
-#    clients/<client>/, before Docker starts.
+# 1. Before Docker starts, refuses a definition whose context file (its
+#    `context:`, a path relative to it) does not exist; is named by an
+#    absolute path; lies outside clients/<client>/, as written or once its
+#    symbolic links are resolved; is in clients/<client>/sweeps/, whatever its
+#    name (a context file is not a sweep definition: there a .yaml would be
+#    swept as one, and a file named like a grant file overwritten); or would
+#    land on make sweep's own files in the sweeper.
 # 2. With STAGE, moves CLIENT to it first (scripts/stage, as `make stage`).
 # 3. Copies the binary, the licence, CLIENT's definitions
 #    (clients/<client>/sweeps/*.yaml), each one's context file, at the same
 #    place relative to it, and the ledger (census-out/ledger/, if there is
-#    one) into the sweeper, and runs sweeper/sweep-run there: it
-#    sweeps each definition, the ones named *.refused.yaml first, which the
-#    product must refuse. The others are saved to the ledger, except
-#    unplanted.yaml: the client's unplanted codebase is swept apart from its
-#    own estate (docs/adr/0010-unplanted-codebases-are-swept-apart.md). For a
-#    client with stages it then runs `census progress`. The licence is removed
-#    from the sweeper as soon as the sweep ends, whether or not it succeeded,
-#    and never comes back with the reports.
+#    one) into the sweeper, and runs sweeper/sweep-run there: it sweeps each
+#    definition, the ones named *.refused.yaml first, which the product must
+#    refuse. The others are saved to the ledger, except unplanted.yaml: the
+#    client's unplanted codebase is swept apart from its own estate
+#    (docs/adr/0010-unplanted-codebases-are-swept-apart.md). For a client with
+#    stages it then runs `census progress`. The licence is removed from the
+#    sweeper as soon as the sweep ends, whether or not it succeeded, and never
+#    comes back with the reports.
 # 4. Copies the reports back to census-out/<client>/<time>-<stage>/, and the
 #    ledger, with this sweep added, back to census-out/ledger/.
 #    census-out/ is git-ignored: reports stay out of the repository
