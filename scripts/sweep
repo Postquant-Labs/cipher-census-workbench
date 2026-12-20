@@ -53,6 +53,20 @@ shopt -u nullglob
 # place in the sweeper: there, clients/<client>/ is the sweep's directory and
 # sweeps/ is definitions/, so the file is at the same place relative to the
 # definition.
+# physical FILE: FILE's path, with every symbolic link in it resolved.
+physical() {
+  local p=$1
+  p=$(cd -P "$(dirname "$p")" && pwd -P)/$(basename "$p")
+  while [ -L "$p" ]; do
+    case $(readlink "$p") in
+      /*) p=$(readlink "$p") ;;
+      *) p=$(dirname "$p")/$(readlink "$p") ;;
+    esac
+    p=$(cd -P "$(dirname "$p")" && pwd -P)/$(basename "$p")
+  done
+  printf '%s\n' "$p"
+}
+own=$(cd -P "clients/$client" && pwd -P)
 context_files=() context_places=()
 for definition in "${definitions[@]}"; do
   path=$(context_field "$definition")
@@ -62,6 +76,7 @@ for definition in "${definitions[@]}"; do
   [ -f "$file" ] || die "$definition names a context file that does not exist: $file"
   at=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
   case $at in "$root/clients/$client/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
+  case $(physical "$file") in "$own/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
   place=${at#"$root/clients/$client/"}
   case $place in sweeps/*) place=definitions/${place#sweeps/} ;; esac
   context_files+=("$file") context_places+=("$place")

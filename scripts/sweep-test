@@ -248,3 +248,10 @@ printf 'tidewell-context' >"$wb/clients/tidewell/context.yaml"
 with_context ../../tidewell/context.yaml
 refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../../tidewell/context.yaml"
 ok "a path to another client's context file"
+ln -s ../tidewell/context.yaml "$wb/clients/harrow-vale/linked.yaml"
+with_context ../linked.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../linked.yaml"
+ln -s ../tidewell "$wb/clients/harrow-vale/linked"
+with_context ../linked/context.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../linked/context.yaml"
+ok "a symbolic link, or one in a path, to another client's context file"
