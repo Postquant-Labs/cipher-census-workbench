@@ -241,3 +241,6 @@ echo "== make sweep refuses a context file it cannot carry, before Docker starts
 with_context missing.yaml
 refused 'clients/harrow-vale/sweeps/estate.yaml names a context file that does not exist: clients/harrow-vale/sweeps/missing.yaml'
 ok "a context file that does not exist"
+with_context "$wb/clients/harrow-vale/context.yaml"
+refused "clients/harrow-vale/sweeps/estate.yaml names its context file by an absolute path, $wb/clients/harrow-vale/context.yaml"
+ok "an absolute path, even to the client's own context file"
