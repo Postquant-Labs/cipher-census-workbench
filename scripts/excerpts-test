@@ -4,8 +4,9 @@
 #
 # It runs `make excerpts` in a fixture workbench in a temporary directory:
 # this repository's Makefile, scripts, sweeper/excerpts-run and the clients'
-# manifests, with made-up sweep definitions (and, last, the committed ones) and
-# a made-up census-out/. Two things stand in for the rest:
+# manifests, with made-up sweep definitions (and, last, the committed ones,
+# with their context files) and a made-up census-out/. Two things stand in for
+# the rest:
 #
 # - A stub `census`, which renders a one-line "excerpt" of the sweep result it
 #   is given, and records how it was called.
@@ -277,6 +278,8 @@ echo "== make excerpts accepts the clients' committed sweep definitions"
 for client in quillfeather harrow-vale tidewell; do
   rm -r "$wb/clients/$client/sweeps"
   cp -R "$root/clients/$client/sweeps" "$wb/clients/$client/sweeps"
+  rm -f "$wb/clients/$client/context.yaml"
+  [ ! -f "$root/clients/$client/context.yaml" ] || cp "$root/clients/$client/context.yaml" "$wb/clients/$client/"
 done
 swept quillfeather 20260104T100000Z baseline minimal unplanted
 echo 'refused, as it should be' >"$wb/census-out/quillfeather/20260104T100000Z-baseline/overprivileged.refused.txt"
@@ -284,7 +287,7 @@ swept harrow-vale 20260104T110000Z baseline estate unplanted
 swept tidewell 20260104T120000Z baseline estate unplanted
 excerpts SWEEP=4 STAGE=baseline "${census_args[@]}" || fail "the committed sweep definitions were not accepted"
 is sweep-4/quillfeather/baseline/minimal/report.md 'excerpt of quillfeather/20260104T100000Z-baseline/minimal'
-is sweep-4/harrow-vale/baseline/report.md 'excerpt of harrow-vale/20260104T110000Z-baseline/estate'
+is sweep-4/harrow-vale/baseline/report.md "excerpt of harrow-vale/20260104T110000Z-baseline/estate, context $(head -n 1 "$root/clients/harrow-vale/context.yaml")"
 is sweep-4/tidewell/baseline/report.md 'excerpt of tidewell/20260104T120000Z-baseline/estate'
 ! grep -q unplanted "$STUB/calls" || fail "an unplanted codebase's sweep result was rendered"
 ok "every client's own estate is rendered, and no unplanted codebase"

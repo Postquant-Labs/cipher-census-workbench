@@ -1,0 +1,20 @@
+# Harrow & Vale Logistics' client context, named by its sweep definition,
+# sweeps/estate.yaml (`context:`), so it applies at every stage.
+#
+# It marks one finding, and nothing else, as blocked on its vendor: the
+# Tallowquill print agent's keystore on hv-app01 (H12). Tallowquill is a
+# fictional vendor; the client neither made the keystore nor can change it.
+# No contact person is named.
+#
+# The finding is named by where it is, as the manifest names it: the grant
+# that reaches hv-app01 and the keystore's path on that host. A file a host
+# grant collects is recorded relative to the host's root, so the path has no
+# leading slash. Nothing here is a finding or rule id, which a census release
+# could renumber.
+#
+# Owners are left as the product's recipes give them: no manifest describes
+# owners, so this file sets none.
+paths:
+  - grant: hv-app01
+    glob: opt/tallowquill/print-agent/conf/print-agent.jks # H12
+    vendor: Tallowquill (tallowquill.test)
