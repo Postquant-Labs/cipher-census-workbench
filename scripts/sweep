@@ -69,11 +69,13 @@ physical() {
 
 # Each definition's context file (its `context:`, a path relative to it), and
 # its place in the sweeper, checked before anything starts. In the sweeper,
-# make sweep's directory stands for clients/<client>/, and definitions/ for
-# sweeps/, so the file is at the same place relative to the definition. A
-# context file is not a sweep definition: it is never a sweeps/*.yaml, which
-# would be swept.
-own=$(cd -P "clients/$client" && pwd -P)
+# make sweep's directory stands for clients/<client>/ and definitions/ for
+# sweeps/, so the file is at the same place relative to the definition. It is
+# refused unless it is a file within clients/<client>/, named by a relative
+# path, and lands neither in sweeps/ (where a .yaml would be swept as a
+# definition, and sweeper/sweep-run puts the grant files) nor on make sweep's
+# own files in the sweeper.
+client_dir=$(cd -P "clients/$client" && pwd -P)
 context_files=() context_places=()
 for definition in "${definitions[@]}"; do
   path=$(context_field "$definition")
@@ -81,11 +83,15 @@ for definition in "${definitions[@]}"; do
   case $path in /*) die "$definition names its context file by an absolute path, $path: name it relative to the definition, within clients/$client/" ;; esac
   file=$(dirname "$definition")/$path
   [ -f "$file" ] || die "$definition names a context file that does not exist: $file"
-  # Within clients/<client>/ as written, and once its links are resolved.
-  place=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
-  case $place in "$root/clients/$client/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
-  case $(physical "$file") in "$own/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
-  place=${place#"$root/clients/$client/"}
+  # Within clients/<client>/ both as written (its full path, `..` taken out)
+  # and once its links are resolved.
+  written=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+  resolved=$(physical "$file")
+  if [ "${written#"$root/clients/$client/"}" = "$written" ] || [ "${resolved#"$client_dir/"}" = "$resolved" ]; then
+    die "$definition names a context file outside clients/$client/: $path"
+  fi
+  # Its path in the sweeper, relative to make sweep's directory there.
+  place=${written#"$root/clients/$client/"}
   case ${place%%/*} in
     sweeps) die "$definition names a context file in clients/$client/sweeps/, where it would be swept as a definition or overwritten by a grant file: $path" ;;
     census | license.lic | sweep-run | definitions | ledger | out)
