@@ -61,6 +61,7 @@ for definition in "${definitions[@]}"; do
   file=$(dirname "$definition")/$path
   [ -f "$file" ] || die "$definition names a context file that does not exist: $file"
   at=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+  case $at in "$root/clients/$client/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
   place=${at#"$root/clients/$client/"}
   case $place in sweeps/*) place=definitions/${place#sweeps/} ;; esac
   context_files+=("$file") context_places+=("$place")

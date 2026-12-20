@@ -244,3 +244,7 @@ ok "a context file that does not exist"
 with_context "$wb/clients/harrow-vale/context.yaml"
 refused "clients/harrow-vale/sweeps/estate.yaml names its context file by an absolute path, $wb/clients/harrow-vale/context.yaml"
 ok "an absolute path, even to the client's own context file"
+printf 'tidewell-context' >"$wb/clients/tidewell/context.yaml"
+with_context ../../tidewell/context.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../../tidewell/context.yaml"
+ok "a path to another client's context file"
