@@ -224,3 +224,20 @@ sweep harrow-vale
 grep -qx 'context harrow-vale-context' "$run/estate/sweep-result.json" \
   || fail "estate.yaml was not swept with its context file, at ../context.yaml from it"
 ok "context: ../context.yaml is at ../context.yaml from the definition, in the sweeper"
+
+# refused WHY: `make sweep CLIENT=harrow-vale` fails, saying WHY, before it
+# runs docker compose at all.
+refused() {
+  rm -f "$STUB/compose-calls"
+  if make --no-print-directory -C "$wb" sweep CLIENT=harrow-vale COMPOSE="$tmp/compose" \
+    CENSUS_BIN="$tmp/census" CENSUS_LICENSE="$tmp/license.lic" >"$tmp/log" 2>&1; then
+    fail "make sweep CLIENT=harrow-vale was not refused"
+  fi
+  grep -qF -- "$1" "$tmp/log" || fail "make sweep was refused, but did not say: $1"
+  [ ! -e "$STUB/compose-calls" ] || fail "make sweep ran docker compose before refusing: $(xargs <"$STUB/compose-calls")"
+}
+
+echo "== make sweep refuses a context file it cannot carry, before Docker starts"
+with_context missing.yaml
+refused 'clients/harrow-vale/sweeps/estate.yaml names a context file that does not exist: clients/harrow-vale/sweeps/missing.yaml'
+ok "a context file that does not exist"
