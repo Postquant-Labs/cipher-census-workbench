@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # sweep-test: proves `make sweep` (scripts/sweep) sweeps each client's unplanted
 # codebase apart from its own estate, and saves only the estate to the ledger
-# (docs/adr/0010-unplanted-codebases-are-swept-apart.md), without the licensed
-# product (CI runs it).
+# (docs/adr/0010-unplanted-codebases-are-swept-apart.md), and that it carries a
+# definition's context file into the sweeper, or refuses it before Docker
+# starts, without the licensed product (CI runs it).
 #
 # It runs `make sweep` in a fixture workbench in a temporary directory: this
 # repository's Makefile, scripts, sweeper/sweep-run, and the clients' manifests

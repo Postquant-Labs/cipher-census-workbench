@@ -205,7 +205,20 @@ over-privileged SSH key (`overprivileged.refused.yaml`), and corrected
 serve every stage. Each client's unplanted codebase is in a definition of
 its own (`unplanted.yaml`), swept apart from the client's estate (ADR-0010).
 Keys, tokens and kubeconfigs are referenced by path, relative to the
-definition, and never inlined. To sweep a client with a `census` you built
+definition, and never inlined.
+
+A definition can name a context file with `context:`, a path relative to the
+definition: `context: ../context.yaml` in `clients/<client>/sweeps/estate.yaml`
+names `clients/<client>/context.yaml`. `make sweep` carries it into the
+sweeper at the same place relative to the definition, where the product looks
+for it, and `make excerpts` renders with it. The file must exist, be named by
+a relative path, and lie within `clients/<client>/`, symbolic links resolved;
+`make sweep` refuses any other before Docker starts. A context file is not a
+sweep definition, so it never goes in `sweeps/` as a `.yaml`, which
+`make sweep` would sweep. A definition without `context:` is swept without
+one.
+
+To sweep a client with a `census` you built
 yourself, and the licence it runs under:
 
 ```sh
@@ -223,13 +236,14 @@ sweeper):
 
 1. Refuses to start without `CENSUS_BIN`, or with a file that is not a Linux
    executable; without `CENSUS_LICENSE`, or with a file that is not a census
-   licence; or when a host one of the client's SSH grants reaches does not
+   licence; when a definition's context file does not exist, is named by an
+   absolute path, or lies outside `clients/<client>/`; or when a host one of the client's SSH grants reaches does not
    run that same `census` as its collector (bring the workbench up with
    `make up CENSUS_BIN=<path>` first; Tidewell has no SSH grant).
 2. With `STAGE`, moves the client to that stage first, as `make stage` does
    (forward only). Without it, sweeps the client at its current stage.
 3. Copies the binary into the sweeper (`/usr/local/bin/census`), with the
-   licence, the definitions and the ledger. census runs under that licence
+   licence, the definitions, each one's context file and the ledger. census runs under that licence
    (`CIPHER_CENSUS_LICENSE`), and nothing is swept unless
    `census license status` accepts it; the licence is removed from the
    sweeper when the sweep ends, whether or not it succeeded, and never comes
@@ -296,7 +310,11 @@ removed from the sweeper when it ends, whether or not it succeeded.
 sweeper) renders the latest run in `census-out/` of each client-stage, and
 prints which run that is. Each excerpt is rendered into its own directory,
 with the sweep definition's context file when it has one (`context:`) and the
-statuses in `census-out/ledger/`. It then writes:
+statuses in `census-out/ledger/`. It reads the definitions and their context
+files from the working tree, not from the sweep, so render a sweep's excerpts
+at the sweep's workbench commit, as the [sweep log](docs/sweep-log.md) records
+it: a context file changed since would be rendered into the sweep's reports.
+It then writes:
 
 ```
 reports/sweep-<n>/<client>/<stage>/   report.md, report.html, and cbom.cdx.json (the sweep's CBOM)
@@ -618,6 +636,7 @@ scripts/sweep-test             proves make sweep with a stub census, without Doc
 scripts/excerpts               renders a sweep's public excerpts into reports/ (make excerpts)
 scripts/excerpts-test          proves make excerpts with a stub census, without Docker
 scripts/census-inputs.sh       checks CENSUS_BIN and CENSUS_LICENSE for make sweep and make excerpts
+scripts/context-file.sh        reads a sweep definition's context: for make sweep and make excerpts
 scripts/readme-summary         copies a published report's executive summary into the README, and
                                checks it is still the report's (make lint)
 census-out/                    make sweep's reports and the ledger (git-ignored)
