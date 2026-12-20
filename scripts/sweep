@@ -49,10 +49,6 @@ definitions=("clients/$client/sweeps/"*.yaml)
 shopt -u nullglob
 [ "${#definitions[@]}" -gt 0 ] || die "clients/$client/sweeps/ has no sweep definition"
 
-# Each definition's context file (its `context:`, relative to it), and its
-# place in the sweeper: there, clients/<client>/ is the sweep's directory and
-# sweeps/ is definitions/, so the file is at the same place relative to the
-# definition.
 # physical FILE: FILE's path, with every symbolic link in it resolved.
 physical() {
   local p=$1
@@ -66,6 +62,13 @@ physical() {
   done
   printf '%s\n' "$p"
 }
+
+# Each definition's context file (its `context:`, a path relative to it), and
+# its place in the sweeper, checked before anything starts. In the sweeper,
+# make sweep's directory stands for clients/<client>/, and definitions/ for
+# sweeps/, so the file is at the same place relative to the definition. A
+# context file is not a sweep definition: it is never a sweeps/*.yaml, which
+# would be swept.
 own=$(cd -P "clients/$client" && pwd -P)
 context_files=() context_places=()
 for definition in "${definitions[@]}"; do
@@ -74,11 +77,16 @@ for definition in "${definitions[@]}"; do
   case $path in /*) die "$definition names its context file by an absolute path, $path: name it relative to the definition, within clients/$client/" ;; esac
   file=$(dirname "$definition")/$path
   [ -f "$file" ] || die "$definition names a context file that does not exist: $file"
-  at=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
-  case $at in "$root/clients/$client/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
+  # Within clients/<client>/ as written, and once its links are resolved.
+  place=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+  case $place in "$root/clients/$client/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
   case $(physical "$file") in "$own/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
-  place=${at#"$root/clients/$client/"}
-  case $place in sweeps/*) place=definitions/${place#sweeps/} ;; esac
+  place=${place#"$root/clients/$client/"}
+  case $place in
+    sweeps/*) place=definitions/${place#sweeps/} ;;
+    census | license.lic | sweep-run | definitions | definitions/* | ledger | ledger/* | out | out/*)
+      die "$definition names a context file that would land on make sweep's own ${place%%/*} in the sweeper: $path" ;;
+  esac
   context_files+=("$file") context_places+=("$place")
 done
 

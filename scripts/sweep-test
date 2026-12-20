@@ -255,3 +255,8 @@ ln -s ../tidewell "$wb/clients/harrow-vale/linked"
 with_context ../linked/context.yaml
 refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../linked/context.yaml"
 ok "a symbolic link, or one in a path, to another client's context file"
+mkdir -p "$wb/clients/harrow-vale/ledger"
+printf 'harrow-vale-context' >"$wb/clients/harrow-vale/ledger/context.yaml"
+with_context ../ledger/context.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file that would land on make sweep's own ledger in the sweeper: ../ledger/context.yaml"
+ok "one that would land on make sweep's own files in the sweeper"
