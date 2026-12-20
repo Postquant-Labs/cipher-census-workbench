@@ -261,3 +261,11 @@ printf 'harrow-vale-context' >"$wb/clients/harrow-vale/ledger/context.yaml"
 with_context ../ledger/context.yaml
 refused "clients/harrow-vale/sweeps/estate.yaml names a context file that would land on make sweep's own ledger in the sweeper: ../ledger/context.yaml"
 ok "one that would land on make sweep's own files in the sweeper"
+printf 'client: Harrow & Vale Logistics\n' >"$wb/clients/harrow-vale/sweeps/other.yaml"
+printf 'harrow-vale-context' >"$wb/clients/harrow-vale/sweeps/kubeconfig"
+with_context other.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file in clients/harrow-vale/sweeps/, where it would be swept as a definition or overwritten by a grant file: other.yaml"
+with_context kubeconfig
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file in clients/harrow-vale/sweeps/, where it would be swept as a definition or overwritten by a grant file: kubeconfig"
+rm "$wb/clients/harrow-vale/sweeps/other.yaml" "$wb/clients/harrow-vale/sweeps/kubeconfig"
+ok "one in the client's sweeps/, whatever its name"

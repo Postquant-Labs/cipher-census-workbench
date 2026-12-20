@@ -86,9 +86,9 @@ for definition in "${definitions[@]}"; do
   case $place in "$root/clients/$client/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
   case $(physical "$file") in "$own/"*) ;; *) die "$definition names a context file outside clients/$client/: $path" ;; esac
   place=${place#"$root/clients/$client/"}
-  case $place in
-    sweeps/*) place=definitions/${place#sweeps/} ;;
-    census | license.lic | sweep-run | definitions | definitions/* | ledger | ledger/* | out | out/*)
+  case ${place%%/*} in
+    sweeps) die "$definition names a context file in clients/$client/sweeps/, where it would be swept as a definition or overwritten by a grant file: $path" ;;
+    census | license.lic | sweep-run | definitions | ledger | out)
       die "$definition names a context file that would land on make sweep's own ${place%%/*} in the sweeper: $path" ;;
   esac
   context_files+=("$file") context_places+=("$place")
