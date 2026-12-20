@@ -58,8 +58,10 @@ case $command in
     fi
     # What the definition grants, its comments left out.
     grants=$(sed 's/^ *#.*//; s/ #.*//' "$definition" | sed -n '/^grants:/,$p')
-    # Its context file, relative to it, as the product reads it.
-    context=$(sed -n 's/^context: *//p' "$definition" | sed 's/ #.*//')
+    # Its context file, relative to it, as the product reads it: without a
+    # trailing comment, trailing spaces or quotes (as scripts/context-file.sh
+    # reads it, mirrored here, as this stands for the product).
+    context=$(sed -n "s/^context: *//p" "$definition" | sed "s/ #.*//; s/ *\$//; s/^[\"']\(.*\)[\"']\$/\1/")
     if [ -n "$context" ]; then
       [ -f "$(dirname "$definition")/$context" ] || { echo "stub census: no context file $context" >&2; exit 4; }
       grants="context $(cat "$(dirname "$definition")/$context")
@@ -225,6 +227,11 @@ sweep harrow-vale
 grep -qx 'context harrow-vale-context' "$run/estate/sweep-result.json" \
   || fail "estate.yaml was not swept with its context file, at ../context.yaml from it"
 ok "context: ../context.yaml is at ../context.yaml from the definition, in the sweeper"
+with_context '"../context.yaml"  '
+sweep harrow-vale
+grep -qx 'context harrow-vale-context' "$run/estate/sweep-result.json" \
+  || fail "estate.yaml was not swept with its context file, named in quotes"
+ok "so is one named in quotes, with trailing spaces"
 
 # refused WHY: `make sweep CLIENT=harrow-vale` fails, saying WHY, before it
 # runs docker compose at all.
