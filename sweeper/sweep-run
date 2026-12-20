@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # sweep-run: the sweeper's half of `make sweep` (scripts/sweep, which copies
-# this script, the client's definitions and the ledger into the sweeper, and
-# installs the census binary at /usr/local/bin/census first).
+# this script, the client's definitions, their context files and the ledger
+# into the sweeper, and installs the census binary at /usr/local/bin/census
+# first).
 #
 #   bash /var/lib/census-sweep/sweep-run CLIENT CLIENT-NAME STAGED
 #
@@ -9,8 +10,11 @@
 # as its sweep definitions give it, and STAGED 1 for a client with stages.
 #
 # In its own directory it finds license.lic (the licence census runs under),
-# definitions/ (the client's sweep definitions) and ledger/ (the ledger, kept
-# between runs on the presenter's machine), and writes out/:
+# definitions/ (the client's sweep definitions), each definition's context
+# file at the place its `context:` names, relative to it (scripts/sweep lays
+# out this directory as clients/<client>/, with definitions/ for sweeps/), and
+# ledger/ (the ledger, kept between runs on the presenter's machine), and
+# writes out/:
 #
 # - Runs census under license.lic (CIPHER_CENSUS_LICENSE), and stops before
 #   sweeping anything unless `census license status` accepts it. Removes it

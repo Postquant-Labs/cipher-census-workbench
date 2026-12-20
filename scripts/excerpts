@@ -43,6 +43,7 @@ usage="usage: make excerpts SWEEP=<n> [CLIENT=<client>] [STAGE=<stage>] CENSUS_B
 
 # The binary and the licence, before anything else: sets bin and license.
 . scripts/census-inputs.sh
+. scripts/context-file.sh
 
 sweep=${1-} only_client=${2-} only_stage=${3-}
 [ -n "$sweep" ] || die "SWEEP is not set. $usage"
@@ -98,7 +99,7 @@ take() {
 # context_of DEFINITION: the path of its context file, empty if it has none.
 context_of() {
   local path
-  path=$(sed -n "s/^context: *//p" "$1" | sed "s/ #.*//; s/ *\$//; s/^[\"']\(.*\)[\"']\$/\1/")
+  path=$(context_field "$1")
   [ -n "$path" ] || return 0
   printf '%s/%s\n' "$(dirname "$1")" "$path"
 }

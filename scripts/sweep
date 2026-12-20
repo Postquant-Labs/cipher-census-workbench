@@ -10,18 +10,26 @@
 # CENSUS_BIN), CENSUS_LICENSE_PATH the licence file it runs under (from
 # CENSUS_LICENSE), and COMPOSE the workbench's `docker compose` command.
 #
-# 1. With STAGE, moves CLIENT to it first (scripts/stage, as `make stage`).
-# 2. Copies the binary, the licence, CLIENT's definitions
-#    (clients/<client>/sweeps/*.yaml) and the ledger (census-out/ledger/, if
-#    there is one) into the sweeper, and runs sweeper/sweep-run there: it
-#    sweeps each definition, the ones named *.refused.yaml first, which the
-#    product must refuse. The others are saved to the ledger, except
-#    unplanted.yaml: the client's unplanted codebase is swept apart from its
-#    own estate (docs/adr/0010-unplanted-codebases-are-swept-apart.md). For a
-#    client with stages it then runs `census progress`. The licence is removed
-#    from the sweeper as soon as the sweep ends, whether or not it succeeded,
-#    and never comes back with the reports.
-# 3. Copies the reports back to census-out/<client>/<time>-<stage>/, and the
+# 1. Before Docker starts, refuses a definition whose context file (its
+#    `context:`, a path relative to it) does not exist; is named by an
+#    absolute path; lies outside clients/<client>/, as written or once its
+#    symbolic links are resolved; is in clients/<client>/sweeps/, whatever its
+#    name (a context file is not a sweep definition: there a .yaml would be
+#    swept as one, and a file named like a grant file overwritten); or would
+#    land on make sweep's own files in the sweeper.
+# 2. With STAGE, moves CLIENT to it first (scripts/stage, as `make stage`).
+# 3. Copies the binary, the licence, CLIENT's definitions
+#    (clients/<client>/sweeps/*.yaml), each one's context file, at the same
+#    place relative to it, and the ledger (census-out/ledger/, if there is
+#    one) into the sweeper, and runs sweeper/sweep-run there: it sweeps each
+#    definition, the ones named *.refused.yaml first, which the product must
+#    refuse. The others are saved to the ledger, except unplanted.yaml: the
+#    client's unplanted codebase is swept apart from its own estate
+#    (docs/adr/0010-unplanted-codebases-are-swept-apart.md). For a client with
+#    stages it then runs `census progress`. The licence is removed from the
+#    sweeper as soon as the sweep ends, whether or not it succeeded, and never
+#    comes back with the reports.
+# 4. Copies the reports back to census-out/<client>/<time>-<stage>/, and the
 #    ledger, with this sweep added, back to census-out/ledger/.
 #    census-out/ is git-ignored: reports stay out of the repository
 #    (docs/adr/0003-published-reports-carry-a-guidance-sample.md).
@@ -38,6 +46,7 @@ usage="usage: make sweep CLIENT=<client> [STAGE=<stage>] CENSUS_BIN=<path> CENSU
 
 # The binary and the licence, before anything else: sets bin and license.
 . scripts/census-inputs.sh
+. scripts/context-file.sh
 
 client=${1-}
 stage=${2-}
@@ -47,6 +56,53 @@ shopt -s nullglob
 definitions=("clients/$client/sweeps/"*.yaml)
 shopt -u nullglob
 [ "${#definitions[@]}" -gt 0 ] || die "clients/$client/sweeps/ has no sweep definition"
+
+# physical FILE: FILE's path, with every symbolic link in it resolved.
+physical() {
+  local p=$1
+  p=$(cd -P "$(dirname "$p")" && pwd -P)/$(basename "$p")
+  while [ -L "$p" ]; do
+    case $(readlink "$p") in
+      /*) p=$(readlink "$p") ;;
+      *) p=$(dirname "$p")/$(readlink "$p") ;;
+    esac
+    p=$(cd -P "$(dirname "$p")" && pwd -P)/$(basename "$p")
+  done
+  printf '%s\n' "$p"
+}
+
+# Each definition's context file (its `context:`, a path relative to it), and
+# its place in the sweeper, checked before anything starts. In the sweeper,
+# make sweep's directory stands for clients/<client>/ and definitions/ for
+# sweeps/, so the file is at the same place relative to the definition. It is
+# refused unless it is a file within clients/<client>/, named by a relative
+# path, and lands neither in sweeps/ (where a .yaml would be swept as a
+# definition, and sweeper/sweep-run puts the grant files) nor on make sweep's
+# own files in the sweeper.
+client_dir=$(cd -P "clients/$client" && pwd -P)
+context_files=() context_places=()
+for definition in "${definitions[@]}"; do
+  path=$(context_field "$definition")
+  [ -n "$path" ] || continue
+  case $path in /*) die "$definition names its context file by an absolute path, $path: name it relative to the definition, within clients/$client/" ;; esac
+  file=$(dirname "$definition")/$path
+  [ -f "$file" ] || die "$definition names a context file that does not exist: $file"
+  # Within clients/<client>/ both as written (its full path, `..` taken out)
+  # and once its links are resolved.
+  written=$(cd "$(dirname "$file")" && pwd)/$(basename "$file")
+  resolved=$(physical "$file")
+  if [ "${written#"$root/clients/$client/"}" = "$written" ] || [ "${resolved#"$client_dir/"}" = "$resolved" ]; then
+    die "$definition names a context file outside clients/$client/: $path"
+  fi
+  # Its path in the sweeper, relative to make sweep's directory there.
+  place=${written#"$root/clients/$client/"}
+  case ${place%%/*} in
+    sweeps) die "$definition names a context file in clients/$client/sweeps/, where it would be swept as a definition or overwritten by a grant file: $path" ;;
+    census | license.lic | sweep-run | definitions | ledger | out)
+      die "$definition names a context file that would land on make sweep's own ${place%%/*} in the sweeper: $path" ;;
+  esac
+  context_files+=("$file") context_places+=("$place")
+done
 
 [ -n "${COMPOSE-}" ] || die "COMPOSE is not set (run it with make sweep)"
 read -ra compose <<<"$COMPOSE"
@@ -86,12 +142,16 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # What goes into the sweeper: the binary, the licence, the runner, the
-# definitions and the ledger, under one directory.
+# definitions, their context files and the ledger, under one directory.
 mkdir -p "$tmp/in/definitions" "$tmp/in/ledger"
 cp "$bin" "$tmp/in/census"
 install -m 600 "$license" "$tmp/in/license.lic"
 cp sweeper/sweep-run "$tmp/in/sweep-run"
 cp "${definitions[@]}" "$tmp/in/definitions/"
+for i in "${!context_files[@]}"; do
+  mkdir -p "$(dirname "$tmp/in/${context_places[$i]}")"
+  cp "${context_files[$i]}" "$tmp/in/${context_places[$i]}"
+done
 [ -d "$out/ledger" ] && cp -R "$out/ledger/." "$tmp/in/ledger/"
 
 work=/var/lib/census-sweep

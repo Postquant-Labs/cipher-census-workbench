@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # sweep-test: proves `make sweep` (scripts/sweep) sweeps each client's unplanted
 # codebase apart from its own estate, and saves only the estate to the ledger
-# (docs/adr/0010-unplanted-codebases-are-swept-apart.md), without the licensed
-# product (CI runs it).
+# (docs/adr/0010-unplanted-codebases-are-swept-apart.md), and that it carries a
+# definition's context file into the sweeper, or refuses it before Docker
+# starts, without the licensed product (CI runs it).
 #
 # It runs `make sweep` in a fixture workbench in a temporary directory: this
 # repository's Makefile, scripts, sweeper/sweep-run, and the clients' manifests
@@ -57,6 +58,15 @@ case $command in
     fi
     # What the definition grants, its comments left out.
     grants=$(sed 's/^ *#.*//; s/ #.*//' "$definition" | sed -n '/^grants:/,$p')
+    # Its context file, relative to it, as the product reads it: without a
+    # trailing comment, trailing spaces or quotes (as scripts/context-file.sh
+    # reads it, mirrored here, as this stands for the product).
+    context=$(sed -n "s/^context: *//p" "$definition" | sed "s/ #.*//; s/ *\$//; s/^[\"']\(.*\)[\"']\$/\1/")
+    if [ -n "$context" ]; then
+      [ -f "$(dirname "$definition")/$context" ] || { echo "stub census: no context file $context" >&2; exit 4; }
+      grants="context $(cat "$(dirname "$definition")/$context")
+$grants"
+    fi
     mkdir -p "$out"
     for f in sweep-result.json cbom.cdx.json report.md report.html; do echo "$grants" >"$out/$f"; done
     [ -n "$ledger" ] || exit 0
@@ -95,6 +105,7 @@ STUB
 cat >"$tmp/compose" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+echo "$*" >>"$STUB/compose-calls"
 case "$*" in
   "ps --status running --services") echo sweeper; exit 0 ;;
   "--progress quiet run --rm --no-deps -T stage-store "*) shift 7; cd "$STAGES"; exec "$@" ;;
@@ -199,3 +210,69 @@ sweep harrow-vale
 grep -q '^progress of Harrow & Vale Logistics$' "$run/progress/progress.md" || fail "no progress report after two sweeps of harrow-vale's estate"
 grep -qE "\( *2 sweeps in the ledger\)" "$tmp/log" || fail "census progress did not count two sweeps of harrow-vale"
 ok "two sweeps of harrow-vale's estate are two sweeps in the ledger"
+
+# A sweep definition's context file ------------------------------------------
+
+# with_context PATH: harrow-vale's estate.yaml, as committed, naming PATH as
+# its context file.
+with_context() {
+  { printf 'context: %s # the client context\n' "$1"; cat "$root/clients/harrow-vale/sweeps/estate.yaml"; } \
+    >"$wb/clients/harrow-vale/sweeps/estate.yaml"
+}
+
+echo "== make sweep carries a definition's context file into the sweeper"
+printf 'harrow-vale-context' >"$wb/clients/harrow-vale/context.yaml"
+with_context ../context.yaml
+sweep harrow-vale
+grep -qx 'context harrow-vale-context' "$run/estate/sweep-result.json" \
+  || fail "estate.yaml was not swept with its context file, at ../context.yaml from it"
+ok "context: ../context.yaml is at ../context.yaml from the definition, in the sweeper"
+with_context '"../context.yaml"  '
+sweep harrow-vale
+grep -qx 'context harrow-vale-context' "$run/estate/sweep-result.json" \
+  || fail "estate.yaml was not swept with its context file, named in quotes"
+ok "so is one named in quotes, with trailing spaces"
+
+# refused WHY: `make sweep CLIENT=harrow-vale` fails, saying WHY, before it
+# runs docker compose at all.
+refused() {
+  rm -f "$STUB/compose-calls"
+  if make --no-print-directory -C "$wb" sweep CLIENT=harrow-vale COMPOSE="$tmp/compose" \
+    CENSUS_BIN="$tmp/census" CENSUS_LICENSE="$tmp/license.lic" >"$tmp/log" 2>&1; then
+    fail "make sweep CLIENT=harrow-vale was not refused"
+  fi
+  grep -qF -- "$1" "$tmp/log" || fail "make sweep was refused, but did not say: $1"
+  [ ! -e "$STUB/compose-calls" ] || fail "make sweep ran docker compose before refusing: $(xargs <"$STUB/compose-calls")"
+}
+
+echo "== make sweep refuses a context file it cannot carry, before Docker starts"
+with_context missing.yaml
+refused 'clients/harrow-vale/sweeps/estate.yaml names a context file that does not exist: clients/harrow-vale/sweeps/missing.yaml'
+ok "a context file that does not exist"
+with_context "$wb/clients/harrow-vale/context.yaml"
+refused "clients/harrow-vale/sweeps/estate.yaml names its context file by an absolute path, $wb/clients/harrow-vale/context.yaml"
+ok "an absolute path, even to the client's own context file"
+printf 'tidewell-context' >"$wb/clients/tidewell/context.yaml"
+with_context ../../tidewell/context.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../../tidewell/context.yaml"
+ok "a path to another client's context file"
+ln -s ../tidewell/context.yaml "$wb/clients/harrow-vale/linked.yaml"
+with_context ../linked.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../linked.yaml"
+ln -s ../tidewell "$wb/clients/harrow-vale/linked"
+with_context ../linked/context.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file outside clients/harrow-vale/: ../linked/context.yaml"
+ok "a symbolic link, or one in a path, to another client's context file"
+mkdir -p "$wb/clients/harrow-vale/ledger"
+printf 'harrow-vale-context' >"$wb/clients/harrow-vale/ledger/context.yaml"
+with_context ../ledger/context.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file that would land on make sweep's own ledger in the sweeper: ../ledger/context.yaml"
+ok "one that would land on make sweep's own files in the sweeper"
+printf 'client: Harrow & Vale Logistics\n' >"$wb/clients/harrow-vale/sweeps/other.yaml"
+printf 'harrow-vale-context' >"$wb/clients/harrow-vale/sweeps/kubeconfig"
+with_context other.yaml
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file in clients/harrow-vale/sweeps/, where it would be swept as a definition or overwritten by a grant file: other.yaml"
+with_context kubeconfig
+refused "clients/harrow-vale/sweeps/estate.yaml names a context file in clients/harrow-vale/sweeps/, where it would be swept as a definition or overwritten by a grant file: kubeconfig"
+rm "$wb/clients/harrow-vale/sweeps/other.yaml" "$wb/clients/harrow-vale/sweeps/kubeconfig"
+ok "one in the client's sweeps/, whatever its name"
