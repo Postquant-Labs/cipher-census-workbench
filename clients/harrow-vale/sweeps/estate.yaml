@@ -15,7 +15,12 @@
 #
 # Harrow & Vale's unplanted codebase is not granted here: it is swept apart,
 # through unplanted.yaml (ADR-0010).
+#
+# The context file, ../context.yaml, marks H12's keystore as blocked on its
+# vendor, Tallowquill. `make sweep` carries it into the sweeper at the same
+# place relative to this file, and `make excerpts` renders with it.
 client: Harrow & Vale Logistics
+context: ../context.yaml # H12
 authorization:
   client: Harrow & Vale Logistics
   authorized_by: Larkspur Managed IT (fictional service provider), on the cipher-census workbench

@@ -438,9 +438,12 @@ grant.
 fictional vendor, `tallowquill.test`), installed in `/opt/tallowquill/` with
 the vendor's own keystore (H12). The agent is not started and listens on
 nothing, so only the collector, reading the world-readable keystore through
-the grant, sees it. `hv-app01`'s healthcheck proves the installed keystore is the
-committed one, read as `larkspur`; the H12 self-check runs `keytool -list -v`
-on the committed one, which the sweeper mounts read-only at
+the grant, sees it. Harrow & Vale's context file,
+`clients/harrow-vale/context.yaml`, names Tallowquill as the keystore's
+vendor, so a report that detects it lists it under "Blocked and waiting".
+`hv-app01`'s healthcheck proves the installed keystore is the committed one,
+read as `larkspur`; the H12 self-check runs `keytool -list -v` on the
+committed one, which the sweeper mounts read-only at
 `/workbench/vendor-keys/harrow-vale/tallowquill`.
 
 `hv-customs01`, Harrow & Vale's customs-filing gateway, runs in FIPS mode
@@ -639,6 +642,7 @@ sweeper/                       the sweeper image (ordinary tools only), sweep-ru
                                and make excerpts' halves in it)
 clients/<client>/sweeps/       the client's sweep definitions (*.refused.yaml: one the product must refuse;
                                unplanted.yaml: its unplanted codebase, swept apart)
+clients/<client>/context.yaml  the client's context file, if a sweep definition names one (context:)
 scripts/sweep                  sweeps a client with a locally built census (make sweep)
 scripts/sweep-test             proves make sweep with a stub census, without Docker
 scripts/excerpts               renders a sweep's public excerpts into reports/ (make excerpts)

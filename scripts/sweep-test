@@ -6,8 +6,9 @@
 # starts, without the licensed product (CI runs it).
 #
 # It runs `make sweep` in a fixture workbench in a temporary directory: this
-# repository's Makefile, scripts, sweeper/sweep-run, and the clients' manifests
-# and committed sweep definitions. Two things stand in for the rest:
+# repository's Makefile, scripts, sweeper/sweep-run, and the clients' manifests,
+# committed sweep definitions and context files. Two things stand in for the
+# rest:
 #
 # - A stub `census`, which records how it was called and what each definition
 #   grants, in the reports and the ledger it writes.
@@ -139,6 +140,7 @@ for manifest in "$root"/clients/*/MANIFEST.md; do
   mkdir -p "$wb/clients/$client"
   cp "$manifest" "$wb/clients/$client/"
   cp -R "$root/clients/$client/sweeps" "$wb/clients/$client/"
+  [ ! -f "$root/clients/$client/context.yaml" ] || cp "$root/clients/$client/context.yaml" "$wb/clients/$client/"
 done
 
 # sweep CLIENT: `make sweep CLIENT=CLIENT` in the fixture workbench, its output
@@ -188,6 +190,14 @@ for manifest in "$wb"/clients/*/MANIFEST.md; do
     done < <(unplanted "$client")
   done < <(ledger_sweeps)
   ok "only its own estate is saved to the ledger"
+
+  if [ "$client" = harrow-vale ]; then
+    context=$root/clients/harrow-vale/context.yaml
+    printf 'context %s\n' "$(cat "$context")" | cmp -s - <(head -n "$(count <"$context")" "$run/estate/sweep-result.json") \
+      || fail "Harrow & Vale's estate was not swept with its committed context file, clients/harrow-vale/context.yaml"
+    ! grep -q '^context ' "$run/unplanted/sweep-result.json" || fail "Harrow & Vale's unplanted codebase was swept with a context file"
+    ok "its estate is swept with its committed context file, and its unplanted codebase without"
+  fi
 done
 
 # What is particular to a client --------------------------------------------
@@ -214,9 +224,9 @@ ok "two sweeps of harrow-vale's estate are two sweeps in the ledger"
 # A sweep definition's context file ------------------------------------------
 
 # with_context PATH: harrow-vale's estate.yaml, as committed, naming PATH as
-# its context file.
+# its context file instead of its own.
 with_context() {
-  { printf 'context: %s # the client context\n' "$1"; cat "$root/clients/harrow-vale/sweeps/estate.yaml"; } \
+  { printf 'context: %s # the client context\n' "$1"; grep -v '^context:' "$root/clients/harrow-vale/sweeps/estate.yaml"; } \
     >"$wb/clients/harrow-vale/sweeps/estate.yaml"
 }
 
