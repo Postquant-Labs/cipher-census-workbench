@@ -1,4 +1,4 @@
-# Harrow & Vale Logistics' client context, named by its sweep definition,
+# Harrow & Vale Logistics' context file, named by its sweep definition,
 # sweeps/estate.yaml (`context:`), so it applies at every stage.
 #
 # It marks one finding, and nothing else, as blocked on its vendor: the
