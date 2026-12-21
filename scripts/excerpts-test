@@ -287,7 +287,9 @@ swept harrow-vale 20260104T110000Z baseline estate unplanted
 swept tidewell 20260104T120000Z baseline estate unplanted
 excerpts SWEEP=4 STAGE=baseline "${census_args[@]}" || fail "the committed sweep definitions were not accepted"
 is sweep-4/quillfeather/baseline/minimal/report.md 'excerpt of quillfeather/20260104T100000Z-baseline/minimal'
-is sweep-4/harrow-vale/baseline/report.md "excerpt of harrow-vale/20260104T110000Z-baseline/estate, context $(head -n 1 "$root/clients/harrow-vale/context.yaml")"
+is sweep-4/harrow-vale/baseline/report.md 'excerpt of harrow-vale/20260104T110000Z-baseline/estate'
+[[ "$(cat "$wb/reports/sweep-4/harrow-vale/baseline/report.md")" == *", context $(cat "$root/clients/harrow-vale/context.yaml"), ledger "* ]] \
+  || fail "Harrow & Vale's estate was not rendered with its committed context file, clients/harrow-vale/context.yaml"
 is sweep-4/tidewell/baseline/report.md 'excerpt of tidewell/20260104T120000Z-baseline/estate'
 ! grep -q unplanted "$STUB/calls" || fail "an unplanted codebase's sweep result was rendered"
 ok "every client's own estate is rendered, and no unplanted codebase"
