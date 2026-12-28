@@ -20,9 +20,9 @@
 # 3. Copies the binary, the licence, the sweep results, each definition's
 #    context file (its `context:`) and the ledger, for the statuses recorded
 #    in it, into the sweeper, and runs sweeper/excerpts-run there: `census
-#    report <sweep-result.json> --excerpt`, each into its own directory, never
-#    next to the full report. Everything is removed from the sweeper, the
-#    licence first of all, whether or not it succeeded.
+#    report <sweep-result.json> --format md,html --excerpt`, each into its own
+#    directory, never next to the full report. Everything is removed from
+#    the sweeper, the licence first of all, whether or not it succeeded.
 # 4. Once every excerpt has rendered, and carries the excerpt marker, writes
 #
 #      reports/sweep-<n>/<client>/<stage>/{report.md,report.html,cbom.cdx.json}
