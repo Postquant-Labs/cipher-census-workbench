@@ -28,11 +28,11 @@ chmod 700 census
 mkdir out
 while IFS= read -r result; do
   at=$(dirname "${result#results/}")
-  args=(--excerpt --out "out/$at")
+  args=(--format md,html --excerpt --out "out/$at")
   for context in "results/$at/context"/*; do
     [ -f "$context" ] && args+=(--context "$context")
   done
-  echo "-- $at: census report --excerpt"
+  echo "-- $at: census report --format md,html --excerpt"
   mkdir -p "$(dirname "out/$at")"
   ./census report "$result" "${args[@]}" </dev/null
 done < <(find results -name sweep-result.json | sort)

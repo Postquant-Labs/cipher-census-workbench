@@ -37,15 +37,21 @@ grep -q 'BEGIN CIPHER-CENSUS LICENSE' "$CIPHER_CENSUS_LICENSE" || { echo "stub c
 [ "$*" != "license status" ] || exit 0
 [ "$1" = report ] || { echo "stub census: unexpected: $*" >&2; exit 2; }
 result=$2; shift 2
-excerpt="" out="" context=none
+excerpt="" out="" context=none format=""
 while [ $# -gt 0 ]; do
   case $1 in
+    --format) format=$2; shift 2 ;;
     --excerpt) excerpt=1; shift ;;
     --out) out=$2; shift 2 ;;
     --context) context=$(cat "$2"); shift 2 ;;
     *) echo "stub census: unexpected argument $1" >&2; exit 2 ;;
   esac
 done
+# As census 0.2.0 does, refuses a report without --format; and the excerpt
+# publishes report.md and report.html, so both must be asked for.
+[ -n "$format" ] || { echo "stub census: error: --format <FORMAT> is required" >&2; exit 2; }
+case ",$format," in *,md,*) ;; *) echo "stub census: --format $format renders no report.md" >&2; exit 2 ;; esac
+case ",$format," in *,html,*) ;; *) echo "stub census: --format $format renders no report.html" >&2; exit 2 ;; esac
 [ "$(basename "$result")" = sweep-result.json ] && [ -n "$out" ] && [ ! -e "$out/report.md" ]
 echo "report $(cat "$result")" >>"$STUB/calls"
 [ ! -e "$STUB/fail-report" ] || { echo "stub census: cannot render" >&2; exit 1; }

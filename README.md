@@ -287,13 +287,13 @@ from the forge itself, and the sweep sees each codebase as the forge holds it at
 Full reports never go in the repository (ADR-0003): they hold the paid
 guidance. Only public excerpts are committed, by #11's procedure, as
 `make excerpts` renders them (see "Publishing a sweep's reports"). To render
-one by hand (`census report <sweep-result.json> --excerpt`), give it its own
-`--out` directory: by default it is written as `report.md` and
-`report.html` next to the result, over the full report there. `make lint`
-refuses a published report without the excerpt marker the product writes
-into every excerpt, naming the file. It recognises a report by the header
-the product writes into every report, in any tracked text file, so a full
-report renamed or moved is still refused; progress reports have no excerpt
+one by hand (`census report <sweep-result.json> --format md,html --excerpt`;
+`--format` is required), give it its own `--out` directory: by default it is
+written as `report.md` and `report.html` next to the result, over the full
+report there. `make lint` refuses a published report without the excerpt
+marker the product writes into every excerpt, naming the file. It
+recognises a report by the header the product writes into every report, in
+any tracked text file, so a full report renamed or moved is still refused; progress reports have no excerpt
 mode and pass. Nothing in CI runs the product; CI checks only that
 `make sweep` without `CENSUS_BIN` fails, naming it, and that with a Linux
 binary but without a licence, or with a file that is not one, it fails
