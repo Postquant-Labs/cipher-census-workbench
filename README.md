@@ -195,6 +195,15 @@ without it puts the stub back. `make check` passes either way: with the real
 collector, the grant self-checks accept one evidence bundle of the right
 client and host in place of the stub's line.
 
+The binary is mounted, not copied, so each host's collector is that file, as
+it is, for as long as the workbench is up. Keep it readable and executable by
+everyone (mode 755): a host sees it with its owner's user ID, which is not
+always the grant's user there (`chmod 700` left Harrow & Vale's collectors
+refusing to run, and Quillfeather's running). Keep it where it is: if it is
+moved or deleted, a host that restarts finds an empty directory there, which
+Docker makes in its place, and exits. So keep it out of a directory the
+machine clears, as some clear `/tmp` at boot.
+
 ### Sweeping with the product
 
 Each client's sweep definitions are committed, in

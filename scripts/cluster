@@ -264,6 +264,7 @@ build_images() {
     ! grep -q '@image' <<<"$doc" || die "$dir/$manifest: an @image placeholder is left"
     apply <<<"$doc"
     kubectl -n "$ns" rollout status "deployment/$repo" --timeout=300s >/dev/null
+    settle "$ns" "$repo"
     remesh "$ns" "$repo"
     say "$ns/$repo runs $tag"
   done
@@ -402,6 +403,21 @@ prune_mesh() {
   done
 }
 
+# settle NAMESPACE DEPLOYMENT: waits until no Pod of DEPLOYMENT is
+# terminating. `kubectl rollout status` returns once the old ReplicaSet is
+# scaled to 0, while its Pods may still be shutting down for their grace
+# period, and a sweep then sees them: sweep 2 swept Tidewell at migrated 17s
+# after the last booking-api Pod on the 1.31.5 sidecar was told to stop, and
+# the product reported the mesh's key exchange as still X25519 for it (T14).
+settle() {
+  local ns=$1 deploy=$2 terminating
+  terminating=$(kubectl -n "$ns" get pods -l "app=$deploy" -o go-template='{{range .items}}{{if .metadata.deletionTimestamp}}pod/{{.metadata.name}} {{end}}{{end}}')
+  [ -n "$terminating" ] || return 0
+  say "$ns/$deploy: waiting for $(xargs <<<"$terminating") to terminate"
+  # shellcheck disable=SC2086 # one argument per Pod
+  kubectl -n "$ns" wait --for=delete $terminating --timeout=300s >/dev/null
+}
+
 # remesh NAMESPACE DEPLOYMENT: restarts DEPLOYMENT if any of its Pods does not
 # run the sidecar of the istiod revision NAMESPACE is labelled for
 # (istio.io/rev). The injector records the revision that injected a Pod in
@@ -418,6 +434,7 @@ remesh() {
   say "$ns/$deploy: $(xargs <<<"$stale") not on the $want sidecar; restarting"
   kubectl -n "$ns" rollout restart "deployment/$deploy" >/dev/null
   kubectl -n "$ns" rollout status "deployment/$deploy" --timeout=300s >/dev/null
+  settle "$ns" "$deploy"
 }
 
 workloads() {
@@ -471,6 +488,7 @@ wait_ready() {
   kubectl -n booking wait --for=condition=Ready certificate/app-tls --timeout=120s
   for d in booking/booking-api notify/notify-svc edge/pq-edge workbench-probe/plaintext-probe; do
     kubectl -n "${d%/*}" rollout status "deployment/${d#*/}" --timeout=300s
+    settle "${d%/*}" "${d#*/}"
   done
   # cert-manager kept the committed certificate: issuing a new one would
   # change the product's finding IDs on every run (ADR-0002).
